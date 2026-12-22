@@ -6,16 +6,21 @@ export function initTranslations() {
     document.addEventListener("DOMContentLoaded", function () {
         // Función para esperar a que el elemento esté disponible
         function waitForElement(selector, callback) {
-            const observer = new MutationObserver(() => {
+            let done = false;
+            const check = () => {
+                if (done) return;
                 const element = document.querySelector(selector);
                 if (element) {
+                    done = true;
                     observer.disconnect(); // Detener el observer
                     callback(element); // Llamar al callback con el elemento encontrado
                 }
-            });
+            };
+            const observer = new MutationObserver(check);
 
             // Configurar el observer para observar el cuerpo del documento
             observer.observe(document.body, { childList: true, subtree: true });
+            check(); // Comprobar ya: el elemento pudo existir antes de enganchar el observer
         }
 
         // Uso de la función
@@ -103,6 +108,15 @@ export function initTranslations() {
         document.documentElement.lang = language; // Cambia el idioma del documento
         isTranslating = false; // Marca el fin de la traducción
     }
+
+    // Respaldo: escuchar cualquier cambio de un .LanguageSelect en el documento,
+    // aunque el select aparezca antes/despues de que waitForElement lo enganche.
+    document.addEventListener("change", function (e) {
+        if (e.target && e.target.classList && e.target.classList.contains("LanguageSelect")) {
+            translate(e.target.value);
+            localStorage.setItem('selectedLanguage', e.target.value);
+        }
+    });
 
     console.log("Selected language: " + localStorage.getItem('selectedLanguage'));
 
