@@ -72,40 +72,6 @@ function removeDropOverlay() {
 }
 
 
-// --- Caja de texto para pegar o soltar la ruta del video -------------------
-// En navegador no se puede obtener la ruta absoluta de un archivo soltado,
-// pero si se suelta encima de una caja de texto (o se pega con Ctrl+V) a
-// veces llega la ruta como texto. Si no, avisamos segun el SO.
-function osHint() {
-  const ua = navigator.userAgent;
-  if (ua.includes('Win')) {
-    return 'En Windows: arrastra el video encima del icono del escritorio, o clic derecho sobre el video > Abrir con > Bert Video Tools (o Shift+clic derecho > Copiar como ruta y pega aqui con Ctrl+V).';
-  }
-  if (ua.includes('Linux')) {
-    return 'En Linux: clic derecho sobre el video > Abrir con > Bert Video Tools, o haz Ctrl+C sobre el archivo en el explorador y pega aqui la ruta con Ctrl+V.';
-  }
-  return 'Arrastra el video encima del icono del escritorio, o usa Abrir con, o pega aqui la ruta con Ctrl+V.';
-}
-
-
-  input.addEventListener('paste', (e) => {
-    const text = e.clipboardData?.getData('text');
-    if (text) setTimeout(() => tryLoad(text), 0);
-  });
-  input.addEventListener('dragover', (e) => { e.preventDefault(); });
-  input.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const text = e.dataTransfer?.getData('text') || e.dataTransfer?.getData('text/uri-list');
-    if (text) { tryLoad(text); return; }
-    // El navegador solo da el File (sin ruta): avisamos
-    hint.textContent = osHint();
-    hint.style.display = 'block';
-  });
-  input.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') tryLoad(input.value);
-  });
-  return box;
-}
 
 export function createVideoFilePicker({
   triggerElement,
