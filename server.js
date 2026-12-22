@@ -215,7 +215,7 @@ function startTray(port) {
   const trayScript = path.join(__dirname, 'scripts', 'tray.py');
   if (!fs.existsSync(trayScript)) return;
   try {
-    trayProc = spawn('python3', [trayScript, String(port)], {
+    trayProc = spawn('python3', [trayScript, String(port), String(process.pid)], {
       detached: true,
       stdio: 'ignore',
       env: { ...process.env, DISPLAY: process.env.DISPLAY || ':0' },

@@ -19,6 +19,27 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('AyatanaAppIndicator3', '0.1')
 from gi.repository import Gtk, GLib, AyatanaAppIndicator3
 
+# --- Watchdog: si el proceso padre (node) muere o el servidor deja de
+# responder, la bandeja se cierra sola (evita iconos huerfanos en el tray).
+import os as _os, sys as _sys, time as _time, threading as _threading, urllib.request as _urlreq
+_PARENT = int(_sys.argv[2]) if len(_sys.argv) > 2 else 0
+_PORT = _sys.argv[1] if len(_sys.argv) > 1 else '25000'
+def _watchdog():
+    misses = 0
+    while True:
+        _time.sleep(2)
+        if _PARENT:
+            try: _os.kill(_PARENT, 0)
+            except Exception: _os._exit(0)  # padre muerto: salir ya
+        try:
+            _urlreq.urlopen('http://127.0.0.1:%s/api/info' % _PORT, timeout=2).read()
+            misses = 0
+        except Exception:
+            misses += 1
+            if misses >= 3: _os._exit(0)  # servidor no responde: salir
+_threading.Thread(target=_watchdog, daemon=True).start()
+
+
 APPDATA = os.path.join(os.path.expanduser('~'), '.local', 'share',
                        'bertogim-video-tools', 'Video')
 PORT_FILE = os.path.join(APPDATA, 'standalone-port.json')
