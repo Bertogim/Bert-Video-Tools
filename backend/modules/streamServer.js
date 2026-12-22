@@ -29,6 +29,26 @@ export async function registerStream(videoPath) {
     const videoInfo = await getVideoInfo(videoPath);
     const streamId = generateId();
 
+    // El reproductor maneja un video a la vez: al registrar uno nuevo, las
+    // sesiones anteriores ya no tienen consumidor. Antes de este cambio sus
+    // procesos se morian en el siguiente request; ahora el ffmpeg vivo puede
+    // quedar congelado indefinidamente (retencion de RAM/VRAM), asi que se
+    // liberan aqui mismo.
+    for (const [oldId, oldSession] of sessions) {
+      if (oldId === streamId) continue;
+      if (oldSession.live) {
+        try { oldSession.live.proc.kill('SIGKILL'); } catch (_) { }
+        oldSession.live = null;
+      }
+      for (const stale of Array.from(oldSession.activeProcesses)) {
+        try { stale.kill('SIGKILL'); } catch (_) { }
+      }
+      oldSession.activeProcesses.clear();
+      oldSession.currentProcess = null;
+      sessions.delete(oldId);
+      console.log(`[StreamServer] Released stale session ${oldId}`);
+    }
+
     sessions.set(streamId, {
       videoPath,
       videoInfo,
@@ -255,127 +275,204 @@ async function handleRequest(req, res) {
   const { videoPath, videoInfo } = session;
   const hasAudio = videoInfo.hasAudio;
 
-  // Kill ALL previous FFmpeg processes for this session before starting a new one.
-  // This prevents zombie processes accumulating on every seek.
-  for (const stale of Array.from(session.activeProcesses)) {
-    try { stale.kill('SIGKILL'); } catch (_) { }
-  }
-  session.activeProcesses.clear();
-  session.currentProcess = null;
   session.requestVersion += 1;
 
-  console.log(`[StreamServer] Starting stream client request for session ${streamId} starting at ${startSec}s`);
+  // Limite de la cache de bytes ya producidos por el ffmpeg vivo: si una
+  // reconexion llega cuando la cache desbordo, no queda mas remedio que
+  // relanzar el ffmpeg desde el punto pedido.
+  const MAX_CACHE_BYTES = 96 * 1024 * 1024;
 
-  // Encoders to attempt in order of priority (GPU -> CPU fallback)
-  const encoderCandidates = ['h264_nvenc', 'h264_amf', 'libx264'];
-  let activeChild = null;
-  let bufferedChunks = [];
-  let removeListenerFn = null;
+  // Reutilizar el ffmpeg vivo si se vuelve a pedir el MISMO punto de inicio.
+  // Los navegadores abren una conexion de sondeo, leen las cabeceras, la
+  // cierran y reconectan; con -readrate 1 (produccion a ritmo 1x) cada
+  // relanzamiento costaba el TTFB completo de nuevo, y la suma de
+  // reconexiones era la latencia inicial de carga.
+  let live = session.live;
+  const canReuse = !!(
+    live &&
+    live.startSec === startSec &&
+    !live.overflowed &&
+    live.proc &&
+    live.proc.exitCode === null &&
+    live.proc.signalCode === null
+  );
 
-  for (const encoder of encoderCandidates) {
-    try {
-      const result = await trySpawnEncoder(encoder, videoPath, startSec, hasAudio);
-      activeChild = result.child;
-      bufferedChunks = result.stdoutChunks;
-      removeListenerFn = result.removeListener;
-      console.log(`[StreamServer] Successfully verified and started streaming using encoder: ${encoder}`);
-      break;
-    } catch (err) {
-      console.warn(`[StreamServer] Encoder ${encoder} failed verification: ${err.message}. Trying next candidate...`);
+  if (!canReuse) {
+    // Punto distinto (seek) o proceso muerto: fuera el ffmpeg anterior y sus viewers.
+    if (live) {
+      for (const v of Array.from(live.viewers)) {
+        try { if (!v.writableEnded) v.end(); } catch (_) { }
+      }
+      try { live.proc.kill('SIGKILL'); } catch (_) { }
+      session.live = null;
+      live = null;
     }
+    for (const stale of Array.from(session.activeProcesses)) {
+      try { stale.kill('SIGKILL'); } catch (_) { }
+    }
+    session.activeProcesses.clear();
+    session.currentProcess = null;
   }
 
-  if (!activeChild) {
-    console.error(`[StreamServer] All encoders failed to stream video path: ${videoPath}`);
-    res.writeHead(500, { 'Content-Type': 'text/plain' });
-    res.end('Failed to initialize transcoding stream');
-    return;
+  console.log(`[StreamServer] Stream request for session ${streamId} at ${startSec}s (${canReuse ? 'reutilizando el ffmpeg vivo' : 'nuevo ffmpeg'})`);
+
+  let bufferedChunks = [];
+
+  if (!canReuse) {
+    // Encoders to attempt in order of priority (GPU -> CPU fallback)
+    const encoderCandidates = ['h264_nvenc', 'h264_amf', 'libx264'];
+    let activeChild = null;
+    let removeListenerFn = null;
+
+    for (const encoder of encoderCandidates) {
+      try {
+        const result = await trySpawnEncoder(encoder, videoPath, startSec, hasAudio);
+        activeChild = result.child;
+        bufferedChunks = result.stdoutChunks;
+        removeListenerFn = result.removeListener;
+        console.log(`[StreamServer] Successfully verified and started streaming using encoder: ${encoder}`);
+        break;
+      } catch (err) {
+        console.warn(`[StreamServer] Encoder ${encoder} failed verification: ${err.message}. Trying next candidate...`);
+      }
+    }
+
+    if (!activeChild) {
+      console.error(`[StreamServer] All encoders failed to stream video path: ${videoPath}`);
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Failed to initialize transcoding stream');
+      return;
+    }
+
+    // Remove the temporary spawning listener synchronously to avoid double-processing chunks
+    if (removeListenerFn) removeListenerFn();
+
+    // Add child to the session's set of active processes
+    session.activeProcesses.add(activeChild);
+    session.currentProcess = activeChild;
+    activeChild.isSuspended = false;
+
+    // Cache de sesion: todos los bytes producidos por este ffmpeg para este
+    // punto de inicio. Al reconectar al mismo punto se reenvian y el viewer
+    // se engancha al proceso vivo, sin relanzar nada.
+    const proc = activeChild;
+    live = session.live = {
+      startSec,
+      proc,
+      chunks: bufferedChunks.slice(),
+      bytes: bufferedChunks.reduce((n, c) => n + c.length, 0),
+      viewers: new Set(),
+      backedUp: new Set(),
+      paused: false,
+      overflowed: false
+    };
+
+    // 'data' se registra UNA VEZ por proceso: cada chunk va a la cache y a
+    // todos los viewers enganchados (con reutilizacion puede haber varios).
+    proc.stdout.on('data', (chunk) => {
+      const l = session.live;
+      if (!l || l.proc !== proc) return;
+      if (!l.overflowed) {
+        l.chunks.push(chunk);
+        l.bytes += chunk.length;
+        if (l.bytes > MAX_CACHE_BYTES) {
+          l.overflowed = true;
+          l.chunks = null; // liberar memoria; la proxima reconexion requerira respawn
+        }
+      }
+      if (l.viewers.size === 0) {
+        // Nadie conectado: congelar la produccion (ahorro de CPU/RAM); al
+        // reconectar se reenvia la cache y se continua desde ese punto.
+        if (!l.paused) { l.paused = true; proc.stdout.pause(); }
+        return;
+      }
+      if (l.backedUp.size >= l.viewers.size) {
+        // Todos los viewers atasados: que el buffer del pipe haga de colchon.
+        if (!l.paused) { l.paused = true; proc.stdout.pause(); }
+        return;
+      }
+      if (l.paused) { l.paused = false; proc.stdout.resume(); }
+      for (const v of Array.from(l.viewers)) {
+        if (v.writableEnded || v.destroyed) { l.viewers.delete(v); l.backedUp.delete(v); continue; }
+        const writeOk = v.write(chunk);
+        if (!writeOk) l.backedUp.add(v);
+      }
+    });
+
+    // Si el proceso muere, cerrar limpiamente todos los viewers enganchados.
+    proc.on('exit', (code) => {
+      const l = session.live;
+      console.log(`[StreamServer] FFmpeg process exited with code ${code} for session ${streamId}`);
+      if (l && l.proc === proc) {
+        for (const v of Array.from(l.viewers)) {
+          try { if (!v.writableEnded) v.end(); } catch (_) { }
+        }
+        l.viewers.clear();
+        session.live = null;
+      }
+      session.activeProcesses.delete(proc);
+      if (session.currentProcess === proc) session.currentProcess = null;
+    });
   }
 
-  // Remove the temporary spawning listener synchronously to avoid double-processing chunks
-  if (removeListenerFn) removeListenerFn();
-
-  // Add child to the session's set of active processes
-  session.activeProcesses.add(activeChild);
-  session.currentProcess = activeChild;
-  activeChild.isSuspended = false;
-
-  // Handle Range headers for WebKit compatibility (Tauri)
-  const rangeHeader = req.headers.range;
-  let statusCode = 200;
-  const headers = {
+  // Respuesta SIEMPRE 200 chunked, sin Accept-Ranges ni Content-Range: los
+  // navegadores lo tratan como un stream en vivo y no reconectan por offset
+  // de bytes (el seek lo hace el cliente con &start=<seg>, que es otra URL).
+  // Anunciar rangos falsos (0-999999999999/1000000000000) hacia que el
+  // navegador reconectara pidiendo offsets enormes y el servidor reiniciara
+  // el ffmpeg en cada intento: ese bucle era la latencia de arranque.
+  res.writeHead(200, {
     'Content-Type': 'video/mp4',
     'Connection': 'keep-alive',
-    'Transfer-Encoding': 'chunked',
-    'Accept-Ranges': 'bytes'
-  };
-
-  if (rangeHeader) {
-    statusCode = 206;
-    const parts = rangeHeader.replace(/bytes=/, "").split("-");
-    const startByte = parseInt(parts[0], 10) || 0;
-    headers['Content-Range'] = `bytes ${startByte}-999999999999/1000000000000`;
-    console.log(`[StreamServer] Responding with 206 Partial Content for Range: ${rangeHeader}`);
-  }
-
-  // Send chunked HTTP response headers for fragmented MP4
-  res.writeHead(statusCode, headers);
-
-  // Write all collected chunks synchronously
-  for (const chunk of bufferedChunks) {
-    res.write(chunk);
-  }
-
-  // Backpressure: pause/resume the Node.js readable stream only.
-  // SIGSTOP/SIGCONT caused noisy oscillation logs and burst behaviour.
-  // Ojo: cleanup() puede poner activeChild = null mientras quedan eventos
-  // 'data' en cola -> usar el proceso capturado en local, nunca activeChild.
-  const proc = activeChild;
-  proc.stdout.on('data', (chunk) => {
-    if (activeChild !== proc) return; // ya se hizo cleanup
-    const writeOk = res.write(chunk);
-    if (!writeOk && proc.stdout) {
-      proc.stdout.pause();
-    }
+    'Transfer-Encoding': 'chunked'
   });
 
+  // Enganchar el viewer ANTES de reenviar la cache: el reenvio es sincrono y
+  // no puede intercalarse con los eventos 'data' (Node es single-thread), asi
+  // que no se pierde ningun chunk entre el reenvio y el directo.
+  live.viewers.add(res);
+  if (live.chunks) {
+    for (const chunk of live.chunks) {
+      if (res.writableEnded || res.destroyed) break;
+      const writeOk = res.write(chunk);
+      if (!writeOk) live.backedUp.add(res);
+    }
+  }
+
+  // Reanudar la produccion al tener viewer (podria venir congelada si el
+  // ffmpeg quedo sin nadie conectado).
+  if (live.paused && live.viewers.size > 0) {
+    live.paused = false;
+    try { live.proc.stdout.resume(); } catch (_) { }
+  }
+
+  // Backpressure por viewer: solo se pausa la lectura del proceso cuando
+  // TODOS los viewers estan atascados; se reanuda cuando alguno drena.
   res.on('drain', () => {
-    if (activeChild === proc && proc.stdout) proc.stdout.resume();
+    const l = session.live;
+    if (!l || l.proc !== live.proc) return;
+    l.backedUp.delete(res);
+    if (l.paused && l.backedUp.size < l.viewers.size) {
+      l.paused = false;
+      try { live.proc.stdout.resume(); } catch (_) { }
+    }
   });
 
-  // End HTTP response cleanly if FFmpeg process exits
-  const onProcessExit = (code) => {
-    if (session.currentProcess === proc) {
-      session.currentProcess = null;
-    }
-    session.activeProcesses.delete(proc);
-    console.log(`[StreamServer] FFmpeg process exited with code ${code} for stream ${streamId}`);
-    res.end();
-  };
-  proc.on('exit', onProcessExit);
-
-  // Cleanup handler for connection close or error
-  const cleanup = () => {
-    if (activeChild === proc) {
-      activeChild = null;
-    }
-    proc.off('exit', onProcessExit);
-    proc.stdout.removeAllListeners('data');
-    if (session.currentProcess === proc) {
-      session.currentProcess = null;
-    }
-    session.activeProcesses.delete(proc);
-    console.log(`[StreamServer] Stream connection closed. Cleaning up FFmpeg process.`);
-    try {
-      proc.kill('SIGKILL');
-    } catch (e) {
-      // ignore
+  // Al cerrarse la conexion SOLO se desengancha el viewer: el ffmpeg sigue
+  // vivo (congelado si no queda nadie) para reutilizarlo en la reconexion.
+  const removeViewer = () => {
+    const l = session.live;
+    if (!l || l.proc !== live.proc) return;
+    l.viewers.delete(res);
+    l.backedUp.delete(res);
+    if (l.viewers.size === 0 && !l.paused) {
+      l.paused = true;
+      try { live.proc.stdout.pause(); } catch (_) { }
     }
   };
-
-  req.on('close', cleanup);
-  res.on('close', cleanup);
-  res.on('error', cleanup);
+  req.on('close', removeViewer);
+  res.on('close', removeViewer);
+  res.on('error', removeViewer);
 
   } catch (e) {
     console.error("[StreamServer] handleRequest error:", e);
