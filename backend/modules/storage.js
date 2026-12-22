@@ -5,7 +5,10 @@ import { appDataDir } from './variables.js';
 
 class SimpleStorage {
   constructor(fileName = 'app-data.json') {
-    // Ruta segura en la carpeta de datos del usuario
+    // Ruta segura en la carpeta de datos del usuario. La carpeta puede no
+    // existir aun en el primer arranque (los modulos se importan antes de que
+    // server.js la cree), asi que se asegura aqui.
+    fs.mkdirSync(appDataDir, { recursive: true });
     this.filePath = path.join(appDataDir, fileName);
     this.cache = this.loadData();
   }

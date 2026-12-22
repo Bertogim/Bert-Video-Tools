@@ -7,20 +7,11 @@ import { fileURLToPath } from 'url';
 import { handleCommand } from './backend/api.js';
 import { addClient, removeClient, broadcast } from './backend/events.js';
 import { startTray } from './backend/modules/tray.js';
-import { createRequire } from 'module';
-
-// El servidor de streaming vive en este mismo proceso: una excepcion no
-// capturada en un handler HTTP tumbaria la app entera. Loguear y seguir.
-process.on('uncaughtException', (e) => console.error('[uncaughtException]', e));
-process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // En el ejecutable SEA (build-sea.mjs) este modulo lleva el frontend y el
 // icono embebidos en base64. En desarrollo es un stub que exporta null.
-const require = createRequire(import.meta.url);
-let SEA = null;
-try { SEA = require('./sea-runtime.cjs'); } catch { /* no existe: modo dev */ }
+import seaRuntime from './sea-runtime.cjs';
+const SEA = seaRuntime;
 const SEA_ASSETS = SEA && SEA.assets ? SEA.assets : null;
 
 const PUBLIC_DIR = path.join(__dirname, 'frontend');
@@ -403,14 +394,31 @@ async function main() {
 
   // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir).
   // Vive en este proceso (Node puro); si falla, la app sigue funcionando.
+  // En modo SEA no hay carpeta assets/ en disco: el PNG sale del mapa embebido
+  // y el .ico (que el tray de Windows necesita en disco) se extrae una vez a
+  // la carpeta de datos.
+  const SEA_ICO = path.join(appDataDir, 'icon.ico');
+  let iconPng = null;
+  if (fs.existsSync(path.join(ASSETS_DIR, 'icon.png'))) {
+    iconPng = fs.readFileSync(path.join(ASSETS_DIR, 'icon.png'));
+  } else if (SEA_ASSETS && SEA_ASSETS['assets/icon.png']) {
+    iconPng = Buffer.from(SEA_ASSETS['assets/icon.png'], 'base64');
+  }
+  let iconIcoPath = path.join(ASSETS_DIR, 'icon.ico');
+  if (!fs.existsSync(iconIcoPath) && SEA_ASSETS && SEA_ASSETS['assets/icon.ico']) {
+    try {
+      if (!fs.existsSync(SEA_ICO)) fs.writeFileSync(SEA_ICO, Buffer.from(SEA_ASSETS['assets/icon.ico'], 'base64'));
+      iconIcoPath = SEA_ICO;
+    } catch { /* sin .ico: el tray de Windows arranca sin icono */ }
+  }
   const url = `http://localhost:${chosen}`;
   startTray({
     port: chosen,
     url,
     onOpen: () => openBrowser(url),
     onQuit: () => setTimeout(() => process.exit(0), 200),
-    iconPng: fs.existsSync(path.join(ASSETS_DIR, 'icon.png')) ? fs.readFileSync(path.join(ASSETS_DIR, 'icon.png')) : null,
-    iconIcoPath: path.join(ASSETS_DIR, 'icon.ico'),
+    iconPng,
+    iconIcoPath,
     appDataDir,
   }).catch(() => {});
   console.log(`Bert Video Tools escuchando en ${url}`);

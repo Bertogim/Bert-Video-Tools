@@ -86,3 +86,20 @@ assets/                 icono de la app (PNG/ICO)
   con la especificación `com.canonical.dbusmenu`.
 - El directorio de datos es `$HOME/.local/share/bertogim-video-tools/Video`
   (Linux) o `%APPDATA%/bertogim-video-tools/Video` (Windows).
+
+## Ejecutable único (SEA)
+
+`node build-sea.mjs` genera `dist/BertVideoTools`: un solo fichero con Node
+embebido, el frontend y el icono dentro (no necesita Node instalado). Requiere
+un Node 20+ para generar el blob (`--host /ruta/node` o `NODE_SEA=/ruta/node`)
+y `esbuild`+`postject` (los busca en `node_modules/` del proyecto o en las
+rutas del entorno `ESBUILD_BIN`/`POSTJECT_BIN`).
+
+- Linux: `node build-sea.mjs` → `dist/BertVideoTools`
+- Windows: `node build-sea.mjs --win /ruta/a/node.exe` (node.exe v20+ x64) →
+  `dist/BertVideoTools.exe`
+
+ffmpeg/ffprobe/yt-dlp NO van dentro (engordarían el ejecutable con cientos de
+MB): la app los descarga a la carpeta de datos en el primer uso, igual que la
+versión normal. En un ejecutable de ~120 MB pesa casi todo el runtime de Node;
+tu código y assets embebidos son menos de 1 MB.

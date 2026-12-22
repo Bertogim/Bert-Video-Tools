@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Bert Video Tools - version standalone en Node.js (sin Tauri): servidor en 127.0.0.1, bandeja del sistema y navegador",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:sea": "node build-sea.mjs"
   },
   "dependencies": {
     "dbus-next": "^0.10.2",

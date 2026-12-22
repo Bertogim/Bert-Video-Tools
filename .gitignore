@@ -5,3 +5,4 @@ public/
 __pycache__/
 dist/
 deno.lock
+sea-config.json
