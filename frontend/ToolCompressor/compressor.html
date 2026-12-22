@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title es-translation="Compresor de Video">Video compressor</title>
+
+    <script type="module" src="/UtilJS/main.ts"></script>
+    <script type="module" src="/UtilJS/headerts.ts"></script>
+
+
+
+    <link rel="stylesheet" type="text/css" href="/UtilCSS/styles.css">
+    <link rel="stylesheet" href="/UtilCSS/video-stream.css">
+    <link rel="stylesheet" href="/UtilCSS/header-styles.css">
+    <link rel="icon" type="png" target="_blank" href="/assets/icon.png">
+
+    <style>
+        body {
+            max-width: 800px;
+        }
+    </style>
+</head>
+
+<body>
+<!-- Justo después de abrir <body>, o al final -->
+<div id="mpv-wrapper" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events: none; z-index: 5;"></div>
+
+    <center>
+        <h1 es-translation="Compresor de Video">Video Compressor</h1>
+        <div class="input-container">
+            <!--<input type="file" id="videoInput" accept="video/*">-->
+            <div id="videoInput">
+                <div class="button">Seleccionar video</div>
+                <div class="filename" id="fname">Ningún archivo seleccionado</div>
+            </div>
+            <video id="uploadedVideo" controls style="display: none;"></video>
+            <div id="infoDiv">
+                <p id="size" es-translation="Tamaño">Size</p>
+                <p id="duration" es-translation="Duración">Duration</p>
+            </div>
+        </div>
+        <div class="setting-group" id="objectiveMBbox">
+            <label es-translation="Tamaño objetivo (MB):">Target size (MB):</label>
+            <input type="number" id="objectiveMB" step=".01" min="0" value="" class="settings-input">
+            <span id="bitrateRecomendation" class="recomendation"></span>
+        </div>
+        <div class="setting-group">
+            <label es-translation="Recorte (HH:MM:SS-HH:MM:SS):">Cut range (HH:MM:SS-HH:MM:SS):</label>
+            <input es-translation="00:05:00-00:07:30 (Vacio para no recortar)" type="text" id="cutRange"
+                placeholder="00:05:00-00:07:30 (Blank to not cut)" class="settings-input">
+        </div>
+
+        <div class="setting-group">
+            <label es-translation="Velocidad de procesamiento:">Processing speed:</label>
+            <select id="processingSpeed" class="settings-input">
+                <option value="auto" es-translation="Automática">Auto</option>
+                <option value="1" es-translation="Máxima calidad (lento)">Best quality (slow)</option>
+                <option value="2" es-translation="Balanceado">Balanced</option>
+                <option value="3" es-translation="Rápido">Fast</option>
+                <option value="4" es-translation="Muy rápido">Very fast</option>
+            </select>
+        </div>
+
+        <div class="setting-group expandable" >
+            <button class="settings-input" id="advancedToggle">
+                ▶ <span es-translation="Opciones avanzadas">Advanced options</span>
+            </button>
+            <div id="advancedContent" style="display: none;">
+                <div class="setting-group">
+                    <label es-translation="Calidad de audio:">Audio quality:</label>
+                    <select id="audioQuality" class="settings-input">
+                        <option value="auto" es-translation="Automática">Auto</option>
+                        <option value="normal" es-translation="Normal (Mono)">Normal (Mono)</option>
+                        <option value="medium" es-translation="Media (Estéreo)">Medium (Stereo)</option>
+                        <option value="high" es-translation="Alta (Estéreo)">High (Stereo)</option>
+                    </select>
+                </div>
+
+                <div class="setting-group">
+                    <label es-translation="Resolución:">Resolution:</label>
+                    <select id="resolution" class="settings-input">
+                        <option value="auto" es-translation="Automática">Auto</option>
+                        <option value="240">240p</option>
+                        <option value="360">360p</option>
+                        <option value="480">480p</option>
+                        <option value="720">720p</option>
+                        <option value="1080">1080p</option>
+                        <option value="1440">1440p</option>
+                        <option value="2160" es-translation="4K (2160p)">4K (2160p)</option>
+                    </select>
+                    <span id="resolutionRecomendation" class="recomendation"></span>
+                </div>
+
+                <div class="setting-group settings-dropdown">
+                    <label es-translation="Formato:">Format:</label>
+
+                    <button class="settings-input settings-dropdown-button" id="formatValue">Selecciona un formato</button>
+                    <div class="settings-dropdown-content" style="display: none;">
+
+                        <!-- MP4 -->
+                        <div class="header">
+                            <span class="format">--MP4--</span>
+                        </div>
+                        <div class="option" value="mp4">
+                            <span class="number">1.</span> <span class="format">MP4</span> (<span class="codec">H.264 +
+                                AAC</span>) (<span class="cpu">CPU</span> <span class="multithread">Multi-Thread</span>)
+                        </div>
+                        <div class="option" value="mp4Hevc">
+                            <span class="number">2.</span> <span class="format">MP4</span> (<span class="codec">H.265 HEVC +
+                                AAC</span>) (<span class="cpu">CPU</span> <span class="multithread">Multi-Thread</span>)
+                        </div>
+                        <div class="option" value="mp4HevcNVIDIA">
+                            <span class="number">3.</span> <span class="format">MP4</span> (<span class="codec">H.265 HEVC +
+                                AAC</span>) / <span class="gpu">GPU NVIDIA Accel</span>
+                        </div>
+
+                        <!-- WEBM -->
+                        <div class="header">
+                            <span class="format">--WEBM--</span>
+                            <span class="description" es-translation="Mucha mejor compresion, no funciona en dispositivos antiguos">Way better compression, does not work on older devices</span>
+                        </div>
+                        <div class="option" value="webmSVT-Av1">
+                            <span class="number">1.</span> <span class="format">WebM</span> (<span class="codec">AV1 +
+                                Opus</span>) (<span class="engine">SVT-AV1</span>) (<span class="cpu">CPU</span> <span
+                                class="multithread">Multi-Thread</span></span>)
+                            <span class="compatibility"
+                                data-tooltip="Not compatible with old phones <br>(Can still be opened by <b>VLC android</b> and others)">⚠</span>
+                        </div>
+                        <div class="option" value="webm">
+                            <span class="number">2.</span> <span class="format">WebM</span> (<span class="codec">VP9 +
+                                Opus</span>) (<span class="cpu">CPU</span>)
+                        </div>
+                        <div class="option" value="webmAv1NVIDIA">
+                            <span class="number">3.</span> <span class="format">WebM</span> (<span class="codec">AV1 +
+                                Opus</span>) / <span class="gpu">GPU NVIDIA Accel: RTX 40+</span>
+                            <span class="compatibility"
+                                data-tooltip="Not compatible with old phones <br>(Can still be opened by <b>VLC android</b> and others)">⚠</span>
+                        </div>
+                        <div class="option" value="webmAv1Intel">
+                            <span class="number">4.</span> <span class="format">WebM</span> (<span class="codec">AV1 +
+                                Opus</span>) / <span class="cpu">CPU Intel Accel: INTEL with iGPU</span>
+                            <span class="compatibility"
+                                data-tooltip="Not compatible with old phones <br>(Can still be opened by <b>VLC android</b> and others)">⚠</span>
+                        </div>
+                        <div class="option" value="webmAv1AMD">
+                            <span class="number">5.</span> <span class="format">WebM</span> (<span class="codec">AV1 +
+                                Opus</span>) / <span class="gpu">GPU AMD Accel: RX 7000+</span>
+                            <span class="compatibility"
+                                data-tooltip="Not compatible with old phones <br>(Can still be opened by <b>VLC android</b> and others)">⚠</span>
+                        </div>
+
+                        <div class="option">
+                            <span id="previewAll" class="multithread"> -> PREVIEW ALL FORMATS </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="setting-group">
+                    <label es-translation="Doble Pase:">Double Pass:</label>
+                    <select id="doublePass" class="settings-input">
+                        <option value="disabled" es-translation="Desactivado" selected>Disabled</option>
+                        <option value="si" es-translation="Sí">Yes</option>
+                        <option value="auto" es-translation="Automático">Auto</option>
+                    </select>
+                    <span id="doublePassRecomendation" class="recomendation"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-summary">
+            <h3 es-translation="Configuración Calculada:">Calculated Settings:</h3>
+            <p><span es-translation="Codec:">Codec:</span> <span id="calcCodec"
+                    class="dynamic-value">-</span>
+            </p>
+            <p><span es-translation="Bitrate del video:">Video bitrate:</span> <span id="calcVideoBitrate"
+                    class="dynamic-value">-</span> kbps</p>
+            <p><span es-translation="Bitrate del audio:">Audio bitrate:</span> <span id="calcAudioBitrate"
+                    class="dynamic-value">-</span> kbps</p>
+            <p><span es-translation="Canales de audio:">Audio channels:</span> <span id="calcAudioChannels"
+                    class="dynamic-value">-</span>
+            </p>
+            <p><span es-translation="Resolución:">Resolution:</span> <span id="calcResolution"
+                    class="dynamic-value">-</span>
+            </p>
+            <p><span es-translation="Segmentos:">Segments:</span> <span id="calcSegments" class="dynamic-value">-</span>
+            </p>
+            <p><span es-translation="Velocidad de procesado:">Processing speed:</span> <span id="calcProcessingSpeed"
+                    class="dynamic-value">-</span>/4 <br><small><span
+                        es-translation="Menos velocidad = Mas calidad">Less speed = More quality</span></small>
+            </p>
+            <p><span es-translation="Doble Pase:">Double Pass:</span> <span id="calcDoublePass"
+                    class="dynamic-value">-</span>
+            </p>
+        </div>
+        <div id="compressButtons">
+            <button id="compressButton" es-translation="Comprimir Video">Compress Video</button>
+            <button id="previewButton" es-translation="Vista previa (10s)">Preview (10s)</button>
+        </div>
+        <div class="progress-container" id="progress-container"></div>
+        <br><br>
+        <div id="output-container"></div>
+
+
+        </div>
+    </center>
+
+    <script type="module" src="./compressor.js"></script>
+</body>
+
+</html>

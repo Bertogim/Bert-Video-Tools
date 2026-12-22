@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+
+    <script type="module" src="/UtilJS/main.ts"></script>
+    <script type="module" src="/UtilJS/headerts.ts"></script>
+
+
+    <link rel="stylesheet" type="text/css" href="/UtilCSS/styles.css">
+    <link rel="stylesheet" href="/UtilCSS/header-styles.css">
+    <link rel="icon" type="png" target="_blank" href="/assets/icon.png">
+
+    <title>Job Queue</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: #222;
+            color: #f4f4f4;
+            margin: 20px;
+            padding: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            color: #28a745;
+            text-shadow: 1px 1px 2px #000;
+            font-size: 2.5em;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            background: #333;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+            border: 1px solid #707070;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            border: 1px solid #707070;
+            text-align: left;
+            color: #f4f4f4;
+        }
+
+        th {
+            background: #444;
+            color: #28a745;
+            font-weight: bold;
+        }
+
+        tr:hover {
+            background: #3a3a3a;
+        }
+
+        .status {
+            font-weight: bold;
+        }
+
+        .pending {
+            color: #ff9800;
+        }
+
+        .processing {
+            color: #2196f3;
+        }
+
+        .paused {
+            color: #9c27b0;
+        }
+
+        .completed {
+            color: #4caf50;
+        }
+
+        .failed {
+            color: #f44336;
+        }
+
+        .canceled {
+            color: #aaa;
+        }
+
+        button {
+            margin: 2px;
+            padding: 5px 10px;
+            border: 1px solid #707070;
+            border-radius: 4px;
+            cursor: pointer;
+            color: white;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            opacity: 0.9;
+        }
+
+        button.pause {
+            background: #ff9800;
+            color: white;
+        }
+
+        button.resume {
+            background: #2196f3;
+            color: white;
+        }
+
+        button.cancel {
+            background: #f44336;
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+    <center>
+
+        <h1>Job Queue</h1>
+        <table id="jobsTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Status</th>
+                    <th>Commands</th>
+                    <th>Created</th>
+                    <th>Updated</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </center>
+    <script type="module" src="./queue.js"></script>
+</body>
+
+</html>

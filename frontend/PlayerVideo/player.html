@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title es-translation="Reproductor de Video">Video Player</title>
+
+    <script type="module" src="/UtilJS/main.ts"></script>
+    <script type="module" src="/UtilJS/headerts.ts"></script>
+
+    <link rel="stylesheet" type="text/css" href="/UtilCSS/styles.css">
+    <link rel="stylesheet" href="/UtilCSS/video-stream.css">
+    <link rel="stylesheet" href="/UtilCSS/header-styles.css">
+    <link rel="icon" type="png" target="_blank" href="/assets/icon.png">
+
+    <style>
+        body {
+            max-width: 1000px;
+            margin: auto;
+        }
+
+        #player-container {
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        #videoInput {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            background: #2d2d2d;
+            border: 2px dashed #555;
+            border-radius: 10px;
+            padding: 16px 28px;
+            cursor: pointer;
+            transition: border-color .2s, background .2s;
+            margin-bottom: 20px;
+        }
+
+        #videoInput:hover {
+            border-color: #28a745;
+            background: #333;
+        }
+
+        #videoInput .button {
+            background: #28a745;
+            color: white;
+            padding: 10px 22px;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+
+        #videoInput .filename {
+            color: #aaa;
+            font-size: 14px;
+        }
+
+        #uploadedVideo {
+            width: 100%;
+            max-height: 70vh;
+            border-radius: 8px;
+            background: #000;
+        }
+    </style>
+</head>
+
+<body>
+
+    <center>
+        <h1 es-translation="Reproductor de Video">Video Player</h1>
+
+        <div id="player-container">
+            <div id="videoInput">
+                <div class="button" es-translation="Seleccionar video">Select video</div>
+                <div class="filename" id="fname" es-translation="Ningun archivo seleccionado">No file selected</div>
+            </div>
+            <video id="uploadedVideo" style="display: none;"></video>
+        </div>
+    </center>
+
+    <script type="module">
+        import { createVideoFilePicker } from '/UtilJS/video-file-picker.js';
+
+        createVideoFilePicker({
+            triggerElement: document.getElementById('videoInput'),
+            videoElement: document.getElementById('uploadedVideo'),
+            filenameElement: document.getElementById('fname'),
+            onVideoLoaded: ({ filePath, videoInfo }) => {
+                console.log('Video loaded:', filePath, videoInfo);
+            },
+            onError: (err) => {
+                console.error('Error:', err);
+            }
+        });
+    </script>
+</body>
+
+</html>

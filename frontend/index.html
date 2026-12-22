@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title es-translation="Video Tools">Video Tools</title>
+
+    <link rel="stylesheet" href="/UtilCSS/styles.css">
+    <link rel="stylesheet" href="/UtilCSS/header-styles.css">
+    <link rel="icon" type="image/png" href="/assets/icon.png">
+
+    <script type="module" src="/UtilJS/main.ts"></script>
+    <script type="module" src="/UtilJS/headerts.ts"></script>
+
+    <style>
+        body {
+            background: #222;
+            color: white;
+            font-family: Arial, Helvetica, sans-serif;
+            max-width: 1300px;
+            margin: auto;
+            padding: 30px;
+        }
+
+        h1,
+        h2,
+        h3 {
+            text-align: center;
+            text-shadow: none !important;
+        }
+
+        h1 {
+            font-size: 60px;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #bbb;
+            max-width: 800px;
+            margin: auto;
+            font-size: 18px;
+            line-height: 1.6;
+        }
+
+        .hero {
+            padding: 0px 20px 60px 20px;
+            margin-bottom: 60px;
+        }
+
+        .section-title {
+            margin: 50px 0 30px;
+            font-size: 38px;
+        }
+
+        .tools-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 25px;
+        }
+
+        .tool-card {
+            background: #2d2d2d;
+            border-radius: 15px;
+            padding: 25px;
+            transition: .25s;
+            border: 1px solid #3a3a3a;
+        }
+
+        .tool-card:hover {
+            transform: translateY(-6px);
+            border-color: #28a745;
+        }
+
+        .tool-title {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .tool-description {
+            color: #cfcfcf;
+            line-height: 1.5;
+            min-height: 75px;
+        }
+
+        .tool-button {
+            display: inline-block;
+            margin-top: 20px;
+            text-decoration: none;
+            background: #28a745;
+            color: white;
+            padding: 12px 28px;
+            border-radius: 10px;
+            font-weight: bold;
+            transition: .2s;
+        }
+
+        .tool-button:hover {
+            background: #35c756;
+        }
+
+        .coming {
+            opacity: .55;
+        }
+
+        .coming .tool-button {
+            background: #555;
+            cursor: default;
+        }
+
+        .status {
+            display: inline-block;
+            margin-bottom: 18px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .available {
+            background: #1d6b30;
+        }
+
+        .future {
+            background: #555;
+        }
+
+        footer {
+            margin-top: 80px;
+            text-align: center;
+            color: #888;
+        }
+    </style>
+
+</head>
+
+<body>
+
+    <section class="hero">
+
+        <h1 es-translation="Herramientas de Video de Berto">
+            Bert Video Tools
+        </h1>
+
+        <p class="subtitle"
+            es-translation="Centro de utilidades para trabajar con vídeo. Comprime, optimiza y administra tus archivos desde una única aplicación. Próximamente se añadirán muchas más herramientas.">
+
+            All your video utilities in one place.
+            Compress, optimize and manage your media quickly and easily.
+            More powerful tools will be added in future updates.
+
+        </p>
+
+    </section>
+
+    <h2 class="section-title" es-translation="Herramientas disponibles">
+        Available Tools
+    </h2>
+
+    <div class="tools-grid">
+
+        <div class="tool-card">
+
+            <span class="status available" es-translation="Disponible">
+                Available
+            </span>
+
+            <div class="tool-title" es-translation="Compresor de Vídeo">
+                Video Compressor
+            </div>
+
+            <div class="tool-description"
+                es-translation="Reduce el tamaño de tus vídeos manteniendo la mayor calidad posible.">
+                Compress videos while keeping the best possible quality.
+            </div>
+
+            <a class="tool-button" href="/ToolCompressor/compressor.html" es-translation="Abrir">
+                Open
+            </a>
+
+        </div>
+
+        <div class="tool-card coming">
+
+            <span class="status future" es-translation="Próximamente">
+                Coming Soon
+            </span>
+
+            <div class="tool-title" es-translation="Recortador de vídeo">
+                Video Clipper
+            </div>
+
+            <div class="tool-description"
+                es-translation="Recorta vídeos de forma rápida y sencilla sin necesidad de edición avanzada.">
+                Cut videos quickly without complicated editing.
+            </div>
+
+            <span class="tool-button" es-translation="Próximamente">
+                Soon
+            </span>
+
+        </div>
+
+        <div class="tool-card coming">
+
+            <span class="status future" es-translation="Próximamente">
+                Coming Soon
+            </span>
+
+            <div class="tool-title" es-translation="Conversor de vídeo">
+                Video Converter
+            </div>
+
+            <div class="tool-description" es-translation="Convierte vídeos entre diferentes formatos de manera rápida.">
+                Convert videos between different formats.
+            </div>
+
+            <span class="tool-button" es-translation="Próximamente">
+                Soon
+            </span>
+
+        </div>
+
+        <div class="tool-card coming">
+
+            <span class="status future" es-translation="Próximamente">
+                Coming Soon
+            </span>
+
+            <div class="tool-title" es-translation="Extractor de pistas">
+                Track Extractor
+            </div>
+
+            <div class="tool-description"
+                es-translation="Extrae pistas de audio, subtítulos u otros flujos de un vídeo.">
+                Extract audio, subtitle or other tracks from a video.
+            </div>
+
+            <span class="tool-button" es-translation="Próximamente">
+                Soon
+            </span>
+
+        </div>
+
+        <div class="tool-card coming">
+
+            <span class="status future" es-translation="Próximamente">
+                Coming Soon
+            </span>
+
+            <div class="tool-title" es-translation="Creador de GIF">
+                GIF Creator
+            </div>
+
+            <div class="tool-description" es-translation="Crea GIF animados a partir de tus vídeos.">
+                Create animated GIFs from your videos.
+            </div>
+
+            <span class="tool-button" es-translation="Próximamente">
+                Soon
+            </span>
+
+        </div>
+
+        <div class="tool-card coming">
+
+            <span class="status future" es-translation="Próximamente">
+                Coming Soon
+            </span>
+
+            <div class="tool-title" es-translation="Visor de metadatos">
+                Metadata Viewer
+            </div>
+
+            <div class="tool-description"
+                es-translation="Consulta códecs, bitrate, resolución y toda la información técnica del vídeo.">
+                Inspect codecs, bitrate, resolution and video information.
+            </div>
+
+            <span class="tool-button" es-translation="Próximamente">
+                Soon
+            </span>
+
+        </div>
+
+    </div>
+
+    <footer es-translation="Video Tools • Suite de utilidades para escritorio">
+
+        Video Tools • Desktop Utility Suite
+
+    </footer>
+
+</body>
+
+</html>

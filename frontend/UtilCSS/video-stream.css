@@ -1,0 +1,199 @@
+/* ── Container ───────────────────────────────────────────── */
+      .cvp-wrap {
+        position: relative;
+        background: #000;
+        overflow: hidden;
+        width: 100%;
+        max-height: 500px;
+        /* aspect-ratio set dynamically via style attribute */
+      }
+
+      /* Video fills container exactly — no layout shift */
+      .cvp-wrap video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 100% !important;
+        display: block;
+        object-fit: contain;
+      }
+
+      /* ── Fullscreen ──────────────────────────────────────────── */
+      .cvp-wrap:-webkit-full-screen,
+      .cvp-wrap:-moz-full-screen,
+      .cvp-wrap:fullscreen {
+        width: 100vw !important;
+        height: 100vh !important;
+        border-radius: 0;
+        aspect-ratio: unset !important;
+        max-height: unset !important;
+      }
+      .cvp-wrap:-webkit-full-screen video,
+      .cvp-wrap:-moz-full-screen video,
+      .cvp-wrap:fullscreen video {
+        object-fit: contain;
+      }
+
+      /* ── Controls overlay ────────────────────────────────────── */
+      .cvp-controls {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        padding: 16px 14px 12px;
+        background: linear-gradient(to top,
+          rgba(0,0,0,.92) 0%,
+          rgba(0,0,0,.45) 60%,
+          transparent 100%);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        opacity: 0;
+        transition: opacity .25s ease;
+        pointer-events: auto;
+        z-index: 10;
+      }
+      .cvp-wrap:hover .cvp-controls,
+      .cvp-wrap.cvp-show .cvp-controls { opacity: 1; }
+
+      /* ── Progress bar ────────────────────────────────────────── */
+      .cvp-progress {
+        position: relative;
+        height: 5px;
+        background: rgba(255,255,255,.28);
+        border-radius: 3px;
+        cursor: pointer;
+        transition: height .12s ease;
+      }
+      .cvp-progress:hover { height: 7px; }
+      .cvp-progress { overflow: visible; }
+      .cvp-played {
+        position: absolute;
+        inset: 0;
+        width: 0%;
+        background: #22c55e;
+        border-radius: 3px;
+        pointer-events: none;
+      }
+      .cvp-hover-time {
+        position: absolute;
+        top: -30px;
+        transform: translateX(-50%);
+        padding: 4px 7px;
+        border-radius: 999px;
+        background: rgba(0,0,0,.86);
+        color: #fff;
+        font-size: 11px;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity .12s ease;
+      }
+      .cvp-progress.cvp-hovering .cvp-hover-time,
+      .cvp-progress.cvp-dragging .cvp-hover-time {
+        opacity: 1;
+      }
+      .cvp-handle {
+        position: absolute;
+        top: 50%;
+        left: 0%;
+        width: 13px;
+        height: 13px;
+        background: #fff;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        box-shadow: 0 1px 4px rgba(0,0,0,.5);
+        pointer-events: none;
+        transition: transform .1s ease;
+      }
+      .cvp-progress:hover .cvp-handle { transform: translate(-50%, -50%) scale(1.3); }
+
+      /* ── Button row ──────────────────────────────────────────── */
+      .cvp-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .cvp-left, .cvp-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .cvp-controls button {
+        background: none;
+        border: none;
+        color: #fff;
+        cursor: pointer;
+        padding: 4px;
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background .18s, transform .1s;
+      }
+      .cvp-controls button svg {
+        width: 20px;
+        height: 20px;
+        display: block;
+      }
+      .cvp-controls button.cvp-seek-btn {
+        font-size: 12px;
+        font-weight: 600;
+        color: rgba(255,255,255,.85);
+        letter-spacing: .5px;
+        padding: 4px 7px;
+        border: 1px solid rgba(255,255,255,.2);
+        border-radius: 5px;
+      }
+      .cvp-controls button:hover {
+        background: rgba(255,255,255,.18);
+        transform: scale(1.1);
+      }
+      .cvp-controls button:active { transform: scale(.95); }
+
+      /* ── Time label ──────────────────────────────────────────── */
+      .cvp-time {
+        color: rgba(255,255,255,.85);
+        font-size: 12px;
+        font-family: ui-monospace, monospace;
+        user-select: none;
+        white-space: nowrap;
+        margin-left: 4px;
+      }
+
+      /* ── Volume ──────────────────────────────────────────────── */
+      .cvp-vol-group {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .cvp-vol-slider {
+        width: 62px;
+        height: 4px;
+        accent-color: #22c55e;
+        cursor: pointer;
+      }
+
+      /* ── Seeking spinner overlay ─────────────────────────────── */
+      .cvp-spinner {
+        display: none;
+        position: absolute;
+        inset: 0;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0,0,0,.4);
+        z-index: 5;
+        pointer-events: none;
+      }
+      .cvp-spinner.cvp-active { display: flex; }
+      .cvp-spinner::after {
+        content: '';
+        width: 40px;
+        height: 40px;
+        border: 3px solid rgba(255,255,255,.2);
+        border-top-color: #22c55e;
+        border-radius: 50%;
+        animation: cvp-spin .7s linear infinite;
+      }
+      @keyframes cvp-spin { to { transform: rotate(360deg); } }

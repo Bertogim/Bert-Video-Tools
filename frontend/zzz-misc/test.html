@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Partes con Progreso - Estilo VSCode</title>
+<style>
+  /* Scoped bajo el widget para evitar conflictos */
+  .vscode-parts-widget {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: Consolas, "Courier New", monospace;
+    padding: 16px;
+    border-radius: 6px;
+    border: 1px solid #2d2d2d;
+    max-width: 700px;
+    box-sizing: border-box;
+  }
+  .vscode-parts-widget .parts-container {
+    max-height: 70vh;
+    overflow-y: auto;
+    padding-right: 4px; /* para scrollbar */
+  }
+  .vscode-parts-widget .part-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    min-height: 24px; /* fila compacta */
+  }
+  .vscode-parts-widget .progress-wrapper {
+    flex: 1;
+    position: relative;
+    background: #252526;
+    border: 1px solid #3c3c3c;
+    border-radius: 3px;
+    height: 20px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .vscode-parts-widget .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg,#0f9d58 0%,#4caf50 80%);
+    transition: width .3s ease;
+    display: flex;
+    align-items: center;
+    padding-left: 6px;
+    box-sizing: border-box;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+    font-weight: 500;
+  }
+  .vscode-parts-widget .progress-text {
+    position: absolute;
+    left: 6px;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    font-size: 11px;
+    opacity: .85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-right: 4px;
+    box-sizing: border-box;
+  }
+  .vscode-parts-widget select {
+    background-color: #2d2d2d;
+    color: #d4d4d4;
+    border: 1px solid #3c3c3c;
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-size: 11px;
+    height: 24px;
+    min-width: 100px;
+    appearance: none;
+    cursor: pointer;
+  }
+  .vscode-parts-widget .label {
+    font-weight: 700;
+    margin-top: 10px;
+    display: block;
+    font-size: 14px;
+  }
+  /* Scrollbar estilo ligero */
+  .vscode-parts-widget .parts-container::-webkit-scrollbar {
+    width: 10px;
+  }
+  .vscode-parts-widget .parts-container::-webkit-scrollbar-track {
+    background: #1e1e1e;
+  }
+  .vscode-parts-widget .parts-container::-webkit-scrollbar-thumb {
+    background: #3c3c3c;
+    border-radius: 5px;
+  }
+  .vscode-parts-widget .parts-container::-webkit-scrollbar-thumb:hover {
+    background: #555;
+  }
+</style>
+</head>
+<body>
+  <div class="vscode-parts-widget" id="partsWidget">
+    <div class="parts-container" id="partsContainer">
+      <!-- Se inyectan partes aquí -->
+    </div>
+    <span class="label">texto</span>
+  </div>
+
+  <script>
+    /**
+     * Añade una parte con barra de progreso y dropdown.
+     * @param {string} text - Texto que se muestra dentro de la barra.
+     * @param {number} percent - Porcentaje (0 a 100).
+     * @param {Array<string>} options - Array de etiquetas para el select.
+     */
+    function addPart(text, percent, options = []) {
+      const container = document.getElementById('partsContainer');
+      if (!container) return;
+
+      const row = document.createElement('div');
+      row.className = 'part-row';
+
+      // Wrapper de la barra
+      const progressWrapper = document.createElement('div');
+      progressWrapper.className = 'progress-wrapper';
+
+      // Fill
+      const fill = document.createElement('div');
+      fill.className = 'progress-fill';
+      fill.style.width = Math.max(0, Math.min(100, percent)) + '%';
+      // Texto dentro del fill si cabe
+      fill.textContent = text;
+
+      // Texto superpuesto (para cuando el fill es pequeño)
+      const overlayText = document.createElement('div');
+      overlayText.className = 'progress-text';
+      overlayText.textContent = text;
+
+      progressWrapper.appendChild(fill);
+      progressWrapper.appendChild(overlayText);
+
+      // Select/dropdown
+      const select = document.createElement('select');
+      options.forEach(opt => {
+        const o = document.createElement('option');
+        o.value = opt;
+        o.textContent = opt;
+        select.appendChild(o);
+      });
+
+      row.appendChild(progressWrapper);
+      row.appendChild(select);
+      container.appendChild(row);
+    }
+
+    // Ejemplo: añadir muchas partes sin que el scroll crezca demasiado
+    // (simula 15 partes)
+    for (let i = 1; i <= 15; i++) {
+      const pct = Math.floor(Math.random() * 101); // 0..100
+      addPart(`Parte ${i}`, pct, ['Acción', 'Revisar', 'Opcional']);
+    }
+  </script>
+</body>
+</html>

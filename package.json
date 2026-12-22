@@ -1,0 +1,18 @@
+{
+  "name": "bert-video-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bert Video Tools - version standalone en Node.js (sin Tauri): servidor en 127.0.0.1, bandeja del sistema y navegador",
+  "scripts": {
+    "start": "node server.js",
+    "sync:public": "node scripts/sync-public.mjs"
+  },
+  "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "decompress": "^4.2.1",
+    "node-7z": "^3.0.0",
+    "node-fetch": "^3.3.2",
+    "progress-stream": "^2.0.0"
+  }
+}
