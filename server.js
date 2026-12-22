@@ -155,7 +155,7 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
-function serveStatic(req, res, pathname) {function serveStatic(req, res, pathname) {
+function serveStatic(req, res, pathname) {
   // Rutas limpias: /foo.html redirige (301) a /foo, y /index.html a /
   if (pathname.endsWith('.html')) {
     const target = pathname === '/index.html' ? '/' : pathname.slice(0, -5);
