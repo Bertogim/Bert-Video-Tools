@@ -11,5 +11,12 @@
   "dependencies": {
     "dbus-next": "^0.10.2",
     "pngjs": "^7.0.0"
+  },
+  "overrides": {
+    "sax": "^1.4.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
   }
 }

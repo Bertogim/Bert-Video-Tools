@@ -14,6 +14,9 @@ import seaRuntime from './sea-runtime.cjs';
 const SEA = seaRuntime;
 const SEA_ASSETS = SEA && SEA.assets ? SEA.assets : null;
 
+// ESM: __dirname no existe; en el bundle SEA esbuild lo restaura solo.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 const PUBLIC_DIR = path.join(__dirname, 'frontend');
 const ASSETS_DIR = path.join(__dirname, 'assets');
 

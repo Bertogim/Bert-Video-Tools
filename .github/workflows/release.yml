@@ -1,0 +1,163 @@
+# Release de Bert Video Tools.
+#
+# Se dispara al push de un tag v*. Construye los binarios EN LOS RUNNERS de
+# GitHub (Linux y Windows nativos, cada uno con su host de Node), los prueba
+# (smoke test) y crea el release con github-actions[bot] como autor — así se ve
+# que los artefactos salen del CI y no son subidos a mano.
+#
+# Las notas del release salen de la sección correspondiente de CHANGELOG.md
+# (sección "## [x.y.z]" que coincida con el tag), a la que se añade un pie con
+# el commit exacto, el enlace al run y los SHA-256 de cada fichero.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux (binario SEA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dependencias
+        run: npm ci --no-fund --no-audit
+
+      - name: Build (binario unico con Node embebido)
+        run: node build-sea.mjs
+
+      - name: Smoke test
+        run: |
+          export HOME="$(mktemp -d)"
+          ./dist/BertVideoTools --no-tray > smoke.log 2>&1 &
+          APP_PID=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:25000/ >/dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" != 1 ]; then echo "La app no arrancó"; cat smoke.log; exit 1; fi
+          curl -sf http://127.0.0.1:25000/ -o /dev/null
+          curl -sf http://127.0.0.1:25000/assets/icon.png -o /dev/null
+          curl -sf http://127.0.0.1:25000/downloading -o /dev/null
+          curl -s -X POST http://127.0.0.1:25000/api/shutdown
+          wait $APP_PID
+          echo "Smoke OK"
+
+      - name: Empaquetar
+        run: tar -czf BertVideoTools-linux-x64.tar.gz -C dist BertVideoTools
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: BertVideoTools-linux-x64.tar.gz
+          retention-days: 1
+
+  build-windows:
+    name: Windows (binario SEA)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dependencias
+        run: npm ci --no-fund --no-audit
+
+      # Sin --host: usa el node.exe del propio runner (v22) como binario base.
+      - name: Build (binario unico con Node embebido)
+        run: node build-sea.mjs --win
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\BertVideoTools.exe" `
+            -ArgumentList "--no-tray" -WorkingDirectory "." -WindowStyle Hidden -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              Invoke-WebRequest -UseBasicParsing http://127.0.0.1:25000/ | Out-Null
+              $ok = $true; break
+            } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $ok) { Write-Error "La app no arrancó en el runner de Windows" }
+          Invoke-WebRequest -UseBasicParsing http://127.0.0.1:25000/assets/icon.png | Out-Null
+          Invoke-RestMethod -Method POST http://127.0.0.1:25000/api/shutdown | Out-Null
+          Wait-Process -Id $p.Id -Timeout 30
+          Write-Host "Smoke OK"
+
+      - name: Empaquetar
+        shell: pwsh
+        run: Compress-Archive -Path dist\BertVideoTools.exe -DestinationPath BertVideoTools-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: BertVideoTools-windows-x64.zip
+          retention-days: 1
+
+  release:
+    name: Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Notas del release (CHANGELOG + pie de CI + SHA-256)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          # Sección de esta versión en el CHANGELOG (encabezado "## [x.y.z]")
+          awk -v ver="[$VER]" '
+            index($0, "## " ver) == 1 {f=1; next}
+            f && /^## /{exit}
+            f{print}
+          ' CHANGELOG.md > body.md
+          if [ ! -s body.md ]; then
+            echo "No hay sección [$VER] en CHANGELOG.md; usando el mensaje del commit." >> body.md
+            git log -1 --format=%B "${GITHUB_SHA}" >> body.md
+          fi
+          # Checksums de los binarios (verificables por cualquiera)
+          cd artifacts
+          sha256sum */* | sed "s|  .*/|  |" > ../checksums.txt
+          cd ..
+          {
+            cat body.md
+            echo
+            echo "### SHA-256"
+            echo '```'
+            cat checksums.txt
+            echo '```'
+            echo
+            echo "---"
+            echo "🤖 Binarios compilados automáticamente por GitHub Actions en runners"
+            echo "nativos (ubuntu-latest / windows-latest) a partir del commit"
+            echo "\`${GITHUB_SHA}\` — [log de la build](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+            echo "Nada de esto se ha subido a mano."
+          } > release-notes.md
+
+      - name: Crear el release (autor: github-actions[bot])
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Bert Video Tools ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            artifacts/linux-x64/* artifacts/windows-x64/*

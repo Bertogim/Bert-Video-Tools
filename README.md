@@ -103,3 +103,11 @@ ffmpeg/ffprobe/yt-dlp NO van dentro (engordarían el ejecutable con cientos de
 MB): la app los descarga a la carpeta de datos en el primer uso, igual que la
 versión normal. En un ejecutable de ~120 MB pesa casi todo el runtime de Node;
 tu código y assets embebidos son menos de 1 MB.
+
+### Releases
+
+Los binarios no se suben a mano: al pushear un tag `v*` (p. ej. `v0.1.1`)
+GitHub Actions los compila en runners nativos de Ubuntu y Windows, les pasa un
+smoke test y crea el release con `github-actions[bot]` como autor, incluyendo
+las notas de la versión (de `CHANGELOG.md`), el commit exacto y los SHA-256 de
+cada fichero.

@@ -1,0 +1,2 @@
+/* Icono del launcher (y del tray de Windows viene de assets/icon.ico). */
+1 ICON "icon.ico"

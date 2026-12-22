@@ -37,9 +37,13 @@ const ESBUILD_BIN = toolBin('esbuild', 'ESBUILD_BIN');
 
 const isWin = process.argv.includes('--win');
 const hostIdx = process.argv.indexOf('--host');
+// Host por defecto: el propio Node con el que corre este script si es 20+
+// (ciertos runners ya lo traen); si no, la ruta local de trabajo.
+const selfMajor = Number(process.versions.node.split('.')[0]);
 const HOST = hostIdx !== -1 ? process.argv[hostIdx + 1]
   : (process.env.NODE_SEA
-    || '/tmp/opencode/sea-tools/node-v22.24.0-linux-x64/bin/node');
+    || (selfMajor >= 20 ? process.execPath
+      : '/tmp/opencode/sea-tools/node-v22.24.0-linux-x64/bin/node'));
 
 if (!fs.existsSync(HOST)) {
   console.error(`Host de Node no encontrado: ${HOST}`);
