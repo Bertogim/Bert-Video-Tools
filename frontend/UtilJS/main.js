@@ -1,8 +1,8 @@
-// El logger se instala como efecto secundario de importarlo (ver logger.js), y
-// los imports de ES se evaluan en orden: logger.js -> translations.js ->
-// bridge.js. bridge.js depende de logger.js, asi que para cuando ejecuta su
-// codigo de nivel superior el hook de la consola ya esta puesto y no se pierde
-// ni un mensaje del arranque.
+// The logger is installed as a side effect of importing it (see logger.js), and
+// ES imports are evaluated in order: logger.js -> translations.js ->
+// bridge.js. bridge.js depends on logger.js, so by the time it runs its
+// top-level code the console hook is already in place and no startup message
+// is lost.
 import './logger.js';
 import { initTranslations } from './translations.js';
 

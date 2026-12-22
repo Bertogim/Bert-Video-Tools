@@ -5,7 +5,7 @@ async function fetchJobs() {
 
     return await window.backendBridge.getJobs();
     /*
-                // fake data para test
+                // fake test data
                 return [
                     {
                         id: "job-123",
@@ -98,6 +98,6 @@ function cancelJob(id) {
     return window.backendBridge.cancelJob(id);
 }
 
-// refrescar cada 2 segundos
+// refresh every 2 seconds
 setInterval(renderJobs, 1000);
 renderJobs();

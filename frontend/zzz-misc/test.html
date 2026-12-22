@@ -126,7 +126,7 @@
       const row = document.createElement('div');
       row.className = 'part-row';
 
-      // Wrapper de la barra
+      // Bar wrapper
       const progressWrapper = document.createElement('div');
       progressWrapper.className = 'progress-wrapper';
 
@@ -134,7 +134,7 @@
       const fill = document.createElement('div');
       fill.className = 'progress-fill';
       fill.style.width = Math.max(0, Math.min(100, percent)) + '%';
-      // Texto dentro del fill si cabe
+      // Text inside the fill when it fits
       fill.textContent = text;
 
       // Overlay text (for when the fill is small)

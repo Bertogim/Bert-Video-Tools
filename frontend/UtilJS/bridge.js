@@ -1,5 +1,5 @@
-// Puente del frontend en la version standalone (sin Tauri).
-// Sustituye a @tauri-apps/api: invoke -> POST /api/cmd, listen -> EventSource /api/events.
+// Frontend bridge in the standalone version (no Tauri).
+// Replaces @tauri-apps/api: invoke -> POST /api/cmd, listen -> EventSource /api/events.
 import { logNow } from './logger.js';
 
 let reqId = 0;
@@ -21,7 +21,7 @@ async function backendCommand(cmd, args = {}) {
   }
 }
 
-// --- Dialogos nativos via servidor (zenity / PowerShell) -------------------
+// --- Native dialogs via the server (zenity / PowerShell) -------------------
 async function OPEN_FILE(type, multiple) {
   const extensions = type === 'Video'
     ? ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv', 'mpg', 'mpeg', 'm4v', '3gp', '3g2', 'ts', 'mts', 'm2ts', 'asf', 'f4v', 'mxf', 'ogv', 'ogm', 'vob', 'dv', 'avif', 'gxf', 'nut', 'ismv', 'ps', 'y4m', 'm2t']
@@ -37,14 +37,14 @@ async function OPEN_DIRECTORY(multiple = false) {
   return backendCommand('openDirectory', { multiple });
 }
 
-// --- Rutas locales servidas por el propio servidor --------------------------
+// --- Local paths served by the server itself -------------------------------
 function LOCAL_PATH_TO_URL(p) {
   if (!p) return null;
   const normalized = String(p).replace(/\\/g, '/').trim();
   return '/local/' + encodeURIComponent(normalized);
 }
 
-// --- Portapapeles -----------------------------------------------------------
+// --- Clipboard --------------------------------------------------------------
 async function READ_CLIPBOARD() {
   try {
     return await backendCommand('readClipboard');
@@ -54,10 +54,10 @@ async function READ_CLIPBOARD() {
   }
 }
 
-// --- Drag & drop: en navegador no hay rutas, usamos caja de texto -----------
-// El picker (video-file-picker.js) llama a onDragDrop con un callback que
-// recibe {type:'drop', paths:[...]} cuando el SO pasa rutas (Abrir con /
-// arrastrar al icono, gestionado por server.js via evento SSE 'open-paths').
+// --- Drag & drop: browsers give no paths, so we use a text box --------------
+// The picker (video-file-picker.js) calls onDragDrop with a callback that
+// receives {type:'drop', paths:[...]} when the OS passes paths (Open with /
+// drag onto the icon, handled by server.js via the 'open-paths' SSE event).
 const dragDropCallbacks = new Set();
 
 window.backendBridge = {
@@ -88,7 +88,7 @@ window.backendBridge = {
   diagnostics: () => backendCommand('app_diagnostics'),
 };
 
-// --- Eventos del backend por SSE --------------------------------------------
+// --- Backend events over SSE ------------------------------------------------
 const eventCallbacks = new Map(); // action -> Set<callback>
 function onEvent(action, callback) {
   if (!eventCallbacks.has(action)) eventCallbacks.set(action, new Set());
@@ -135,8 +135,8 @@ window.backendReceiver = {
   },
 };
 
-// Arranque del backend (equivalente a invoke('start_backend_once'))
-logNow('BOOT', 'Solicitando arranque del backend');
+// Backend startup (equivalent to invoke('start_backend_once'))
+logNow('BOOT', 'Requesting backend startup');
 backendCommand('start_backend_once')
   .then((res) => console.log('[start-all]', res))
   .catch((err) => console.error('[start-all error]', err));

@@ -172,8 +172,8 @@ export function createVideoFilePicker({
     window.backendBridge.onDragDrop(handleDragDrop);
   }
 
-  // Si se suelta un archivo en cualquier parte de la pagina (el navegador no
-  // da la ruta), mostramos el aviso con las alternativas del SO.
+  // When a file is dropped anywhere on the page (the browser gives no path),
+  // show the notice with the OS alternatives.
   document.addEventListener('dragover', (e) => { e.preventDefault(); });
   document.addEventListener('drop', (e) => {
   });

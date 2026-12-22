@@ -1,14 +1,14 @@
 /**
- * Logger del frontend.
+ * Frontend logger.
  *
- * Escribe en `frontend-logs`, dentro de la carpeta de datos de la app (la misma
- * que contiene `Output`), mediante el comando `log_frontend` de Rust.
+ * Writes to `frontend-logs` inside the app data folder (the same one holding
+ * `Output`) through the `log_frontend` command.
  *
- * - Envuelve la consola para no perder ni un `console.log`.
- * - Captura errores no controlados y promesas rechazadas sin manejar.
- * - Agrupa las lineas en lotes para no invocar el comando por cada mensaje.
+ * - Wraps the console so no `console.log` is lost.
+ * - Captures uncaught errors and unhandled promise rejections.
+ * - Batches lines so the command is not invoked per message.
  *
- * Se carga lo primero posible (antes que bridge.js) para no perder el arranque.
+ * Loaded as early as possible (before bridge.js) so startup is not lost.
  */
 
 
@@ -48,10 +48,10 @@ function flush() {
 
   fetch('/api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 0, cmd: 'log_frontend', args: { lines } }) })
     .catch((err) => {
-      // Si el comando no existe (build viejo) o la app esta cerrandose,
-      // dejamos de intentar para no ensuciar la consola con errores.
+      // If the command does not exist (old build) or the app is shutting down,
+      // stop trying to avoid spamming the console with errors.
       sinkAvailable = false;
-      console.warn('[logger] no se pudo escribir en frontend-logs:', err);
+      console.warn('[logger] could not write to frontend-logs:', err);
     });
 }
 
@@ -61,7 +61,7 @@ function enqueue(origin, args) {
 
   // In-memory backup in case the command fails: it still shows up in devtools.
   if (!sinkAvailable) {
-    console.warn('[logger sin destino]', line);
+    console.warn('[logger no sink]', line);
   }
 
   if (buffer.length >= MAX_BATCH) {
@@ -96,10 +96,10 @@ function installConsoleHook() {
     ]);
   });
 
-  // No perder lo ultimo si la app se cierra con lineas pendientes.
+  // Do not lose the last lines if the app closes with a pending buffer.
   window.addEventListener('beforeunload', () => {
     if (buffer.length) {
-      // `sendBeacon` no aplica a Tauri IPC: se hace un envio sincrono best-effort.
+      // `sendBeacon` does not apply here: a best-effort synchronous flush is used.
       flush();
     }
   });
@@ -108,10 +108,10 @@ function installConsoleHook() {
 export function initLogger() {
   if (hookInstalled) return;
   installConsoleHook();
-  enqueue('INFO', ['Frontend iniciado', `href=${window.location.pathname}`]);
+  enqueue('INFO', ['Frontend started', `href=${window.location.pathname}`]);
 }
 
-/** Envia una linea inmediata (para diagnostico de arranque). */
+/** Sends one line immediately (for startup diagnostics). */
 export function logNow(origin, ...args) {
   enqueue(origin, args);
   flush();
@@ -119,10 +119,9 @@ export function logNow(origin, ...args) {
 
 export { flush as flushLogs };
 
-// Se instala al importarse, no cuando main.js llama a initLogger(). Los
-// imports de un modulo de ES se evaluan antes que su cuerpo, asi que
-// `import './bridge.js'` en main.js corria bridge ANTES de que llegara el
-// initLogger() de la linea siguiente y se perdia todo el arranque. Como
-// bridge.js tambien importa este modulo, el hook queda puesto en el momento
-// justo: antes de que bridge.js ejecute su codigo de nivel superior.
+// Installed on import, not when main.js calls initLogger(). The imports of an
+// ES module are evaluated before its body, so `import './bridge.js'` in
+// main.js ran bridge BEFORE the initLogger() on the next line was reached and
+// the whole startup log was lost. Since bridge.js also imports this module,
+// the hook is in place exactly before bridge.js runs its top-level code.
 initLogger();

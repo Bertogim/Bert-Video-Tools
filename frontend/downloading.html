@@ -111,7 +111,7 @@
     </center>
     <script>
         window.addEventListener('DOMContentLoaded', () => {
-            // esperar a que electronAPI exista (reintentar brevemente)
+            // wait until electronAPI exists (retry briefly)
             function waitForAPI(attempts = 2000, delay = 100) {
                 return new Promise((resolve, reject) => {
                     let i = 0;

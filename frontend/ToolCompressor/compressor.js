@@ -18,7 +18,7 @@ function parseTimeToSeconds(timeStr) {
         if (s >= 60) return null;
         return m * 60 + s;
     } else if (parts.length === 1) {
-        // Solo segundos
+        // Seconds only
         return parts[0];
     }
 
@@ -41,7 +41,7 @@ function validateCutRange(input) {
     return true;
 }
 
-// Ejemplo de uso con el input
+// Usage example with the input
 document.addEventListener("DOMContentLoaded", () => {
     const cutRangeInput = document.getElementById("cutRange");
 
@@ -74,7 +74,7 @@ function getSelectedFormatValue() {
 
 async function updateSettings() {
     if (videoInfo !== null) {
-        // Obtener valores actuales
+        // Get the current values
         const objectiveMB = parseInt(document.getElementById('objectiveMB').value);
         const cutRange = document.getElementById('cutRange').value;
         const processingSpeed = document.getElementById('processingSpeed').value;
@@ -93,7 +93,7 @@ async function updateSettings() {
         const format = getSelectedFormatValue();
         const doublePass = document.getElementById('doublePass').value;
 
-        // Actualizar recomendaciones
+        // Update the recommendations
         const bitrateRec = document.getElementById('bitrateRecomendation');
         const resolutionRec = document.getElementById('resolutionRecomendation');
 
@@ -118,7 +118,7 @@ async function updateSettings() {
         const resultSettings = result.settings
 
 
-        // Actualizar UI
+        // Update the UI
         const codecNames = {
             'webmSVT-Av1': 'AV1 (SVT-AV1) + Opus',
             'webm': 'VP9 + Opus',
@@ -181,7 +181,7 @@ createVideoFilePicker({
 
 
 
-// Obtener idioma con fallback
+// Get the language with a fallback
 function getCurrentLanguage() {
     return localStorage.getItem('selectedLanguage') || 'en';
 }
@@ -275,7 +275,7 @@ document.getElementById('previewButton').addEventListener('click', async () => {
         // 1. Create a separate listener function
         function handleFFmpegProgress(data) {
             if (data.folderID === ID && finished === false) {
-                console.log('[Progreso FFmpeg]', data);
+                console.log('[FFmpeg progress]', data);
                 const TotalSeconds = 10; // make sure it is converted to a number
 
                 const ElapsedSeconds = timeStringToSeconds(data.info.out_time); //"00:00:09.966667"
@@ -298,7 +298,7 @@ document.getElementById('previewButton').addEventListener('click', async () => {
         }
 
 
-        // 2. Conectar el listener ANTES del await
+        // 2. Attach the listener BEFORE the await
         const unlisten = window.backendReceiver.onFFmpegProgress(ID, handleFFmpegProgress);
         try {
             // 3. Ejecutar FFmpeg
@@ -349,7 +349,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
         // 1. Create a separate listener function
         function handleFFmpegProgress(data) {
             if (data.folderID === ID && finished === false) {
-                console.log('[Progreso FFmpeg]', data);
+                console.log('[FFmpeg progress]', data);
 
                 if (data.info.progress === 'end') {
                     finished = true;
@@ -385,7 +385,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
         }
 
 
-        // 2. Conectar el listener ANTES del await
+        // 2. Attach the listener BEFORE the await
         const unlisten = window.backendReceiver.onFFmpegProgress(ID, handleFFmpegProgress);
         try {
             // 3. Ejecutar FFmpeg
@@ -410,7 +410,7 @@ function obtainFileNameFromPath(ruta) {
 }
 let videoParts = 1;
 async function addVideo(videoURL, originalPath, videoPart, title, separator) {
-    // Crear un div para el archivo y su contenido
+    // Create a div for the file and its content
     const videoDiv = document.createElement('div');
     videoDiv.id = 'output-video';
 
@@ -423,9 +423,9 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
                 </div>
             `;
     /*
-                // Determinar el contenido del div basado en el tipo de archivo
+                // Determine the div content based on the file type
                 if (mimeType.startsWith('video/')) {
-                    // Si es un video
+                    // If it is a video
                     // */
     videoDiv.innerHTML = `
                 <video id="outputVideo" style="display: block" controls></video>
@@ -436,7 +436,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
                 </div>
                 `;
     /*} else if (mimeType.startsWith('audio/')) {
-        // Si es un audio
+        // If it is audio
         videoDiv.innerHTML = `
             ${downloadButtons}
             <audio id="outputAudio" controls src="./${videoURL}"></audio>
@@ -446,7 +446,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
             </div>
         `;
     } else if (mimeType.startsWith('image/')) {
-        // Si es una imagen
+        // If it is an image
         videoDiv.innerHTML = `
             ${downloadButtons}
             <img id="outputImage" src="./${videoURL}" alt="${fileName}" style="max-width: 100%; height: auto;">
@@ -455,7 +455,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
             </div>
         `;
     } else {
-        // Si es un tipo desconocido
+        // If it is an unknown type
         videoDiv.innerHTML = `
             <a id="downloadButton" download="${fileName}" es-translation="Descargar">Download</a>
             <p>Unsupported file type: ${fileExtension}</p>
@@ -562,7 +562,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
         }
     });
 
-    // Agregar el div al contenedor de salida
+    // Append the div to the output container
     document.getElementById('output-container').appendChild(videoDiv);
 
     // Update the video element and the download button
@@ -571,7 +571,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
     const outputVideoClient = new VideoStreamClient(outputVideo);
     outputVideoClient.loadVideo(originalPath); //await
 
-    // Actualizar el contenedor de salida
+    // Update the output container
     const localVideoInfo = await window.backendBridge.getVideoInfo(originalPath);
 
     const videoDuration = localVideoInfo.duration;
@@ -620,7 +620,7 @@ async function previewAllFormats(videoInfo) {
     loadingContainer.innerHTML = "";
     const loadingWidget = new VscodePartsWidget(loadingContainer);
 
-    // Crear todas las barras por adelantado
+    // Create all bars up front
     const partIds = formats.map(f => loadingWidget.addPart(`Formato: ${f.name}`, 0));
 
     let startPreviewTime = null;
@@ -635,16 +635,16 @@ async function previewAllFormats(videoInfo) {
 
     const lastPercents = new Array(formats.length).fill(0);
     for (let i = 0; i < formats.length; i++) {
-        console.log(`▶ Probando formato: ${formats[i].name}`);
+        console.log(`▶ Testing format: ${formats[i].name}`);
 
         let userSettings = currentSettings || {};
         console.log(userSettings)
 
         userSettings.PreviewStartTime = startPreviewTime || null;
-        userSettings.outputFormat = formats[i].id; // Establecer el formato actual
+        userSettings.outputFormat = formats[i].id; // Set the current format
         console.log(userSettings)
 
-        const formatStartTime = performance.now(); // <-- Tiempo de inicio del formato
+        const formatStartTime = performance.now(); // <-- Format start time
 
         let unlistenFn = null;
 
@@ -663,7 +663,7 @@ async function previewAllFormats(videoInfo) {
             let finished = false;
 
             function handleFFmpegProgress(data) {
-                console.log('[Progreso FFmpeg]', data);
+                console.log('[FFmpeg progress]', data);
                 if (data.folderID === ID && !finished) {
                     const totalSeconds = 10;
                     const elapsedSeconds = timeStringToSeconds(data.info.out_time);
@@ -708,11 +708,11 @@ async function previewAllFormats(videoInfo) {
             const formatEndTime = performance.now();
             const elapsedSeconds = ((formatEndTime - formatStartTime) / 1000).toFixed(1);
 
-            // Marcar barra completa al finalizar con tiempo
+            // Mark the bar complete on finish, with time
             loadingWidget.updatePart(partIds[i], 100, `✅ Listo en ${elapsedSeconds}s: ${formats[i].name}`);
 
         } catch (err) {
-            console.warn(`⚠ Error con formato ${formats[i].name}:`, err);
+            console.warn(`⚠ Error with format ${formats[i].name}:`, err);
             loadingWidget.updatePart(partIds[i], 100, "❌ Error / No compatible");
             if (unlistenFn) { unlistenFn(); unlistenFn = null; }
             continue;
@@ -778,10 +778,10 @@ document.addEventListener('DOMContentLoaded', () => {
         advancedToggle.innerHTML = (visible ? '▶ ' : '▼ ') + (advancedToggle.textContent.includes('Opciones') ? 'Opciones avanzadas' : 'Advanced options');
     });
 
-    // Selecciona todos los inputs con la clase 'settings-input'
+    // Select all inputs with the 'settings-input' class
     const inputs = document.querySelectorAll('.settings-input');
 
-    // Agrega un listener de cambio a cada uno
+    // Attach a change listener to each one
     inputs.forEach(input => {
         input.addEventListener('change', updateSettings);
 

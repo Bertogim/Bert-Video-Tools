@@ -50,18 +50,18 @@ export function initHeader() {
             }
         });
 
-        // Selecciona todos los dropdowns
+        // Select all dropdowns
         const dropdowns = document.querySelectorAll('.dropdown');
 
         dropdowns.forEach(dropdown => {
             const dropdownMenu = dropdown.querySelector('.dropdown-menu');
 
-            // Agrega evento mouseenter al dropdown principal
+            // Attach a mouseenter event to the main dropdown
             dropdown.addEventListener('mouseenter', function () {
                 dropdownMenu.classList.add('show');
             });
 
-            // Agrega evento mouseleave al dropdown principal
+            // Attach a mouseleave event to the main dropdown
             dropdown.addEventListener('mouseleave', function () {
                 dropdownMenu.classList.remove('show');
             });
@@ -80,7 +80,7 @@ export function initHeader() {
                 // Check whether the submenu goes off-screen
                 const rect = subDropdownMenu.getBoundingClientRect();
                 if (rect.right > window.innerWidth) {
-                    subDropdownMenu.style.left = 'auto'; // Anula la propiedad 'left'
+                    subDropdownMenu.style.left = 'auto'; // Clears the 'left' property
                     subDropdownMenu.style.right = '100%'; // Switch to the left of the main menu
                 } else {
                     subDropdownMenu.style.left = '100%'; // Keep the position on the right
@@ -96,16 +96,16 @@ export function initHeader() {
 
 
         const UPDATE_CACHE_KEY = "last_update_check";
-        const UPDATE_CACHE_TIME = 60 * 60 * 1000; // 1 hora
+        const UPDATE_CACHE_TIME = 60 * 60 * 1000; // 1 hour
         let pendingUpdate = null;
         let checking = false;
 
         const updateBtn = document.getElementById("check-updates-btn");
 
         /**
-         * Solo se alterna la visibilidad y el tooltip: translations.js reescribe
-         * el `innerHTML` de los elementos con `es-translation` cada 50 ms, asi que
-         * escribir ahi el texto se perderia de inmediato.
+         * Only visibility and the tooltip are toggled: translations.js rewrites
+         * the `innerHTML` of `es-translation` elements every 50 ms, so any text
+         * written there would be lost immediately.
          */
         const setButton = (visible, title) => {
             const btn = document.getElementById("check-updates-btn");
@@ -117,8 +117,8 @@ export function initHeader() {
         updateBtn.addEventListener("click", async () => {
             if (checking) return;
 
-            // Sin `pendingUpdate` la comprobacion anterior fallo (sin red, o sin
-            // artefactos publicados): el boton sirve para reintentarla.
+            // Without `pendingUpdate` the previous check failed (no network, or
+            // no published artifacts): the button retries it.
             if (!pendingUpdate) {
                 await checkForUpdates(true);
                 return;
@@ -149,8 +149,8 @@ export function initHeader() {
                 });
                 location.reload();
             } catch (err) {
-                // Sin este catch la promesa moria en silencio y el boton se
-                // quedaba en "descargando" para siempre.
+                // Without this catch the promise dies silently and the button
+                // stays in "downloading" forever.
                 console.error("[updater] download/install failed", err);
                 checking = false;
                 setButton(true, "Download failed - click to retry");
@@ -183,9 +183,9 @@ export function initHeader() {
                 pendingUpdate = update;
                 setButton(true, `Install version ${update.version}`);
             } catch (err) {
-                // Ocurre si el endpoint no existe, no hay red, o la clave publica
-                // de tauri.conf.json sigue siendo el placeholder "TU_PUBLIC_KEY".
-                console.warn("[updater] Comprobacion fallida", err);
+                // Happens if the endpoint does not exist, there is no network,
+                // or the tauri.conf.json public key is still the placeholder.
+                console.warn("[updater] Check failed", err);
             } finally {
                 checking = false;
             }

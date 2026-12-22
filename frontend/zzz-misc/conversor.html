@@ -289,16 +289,16 @@
 
 
         async function addVideo(data, parentElement, videoPart) {
-            // Supongamos que `data.name` contiene el nombre del archivo, por ejemplo: "video.mp4", "audio.mp3", "image.png"
+            // Assume `data.name` holds the file name, e.g. "video.mp4", "audio.mp3", "image.png"
             let IsPreview = true
-            let fileName = data.name; // Nombre del archivo
+            let fileName = data.name; // File name
             if (fileName === undefined) {
                 fileName = outputFileName
                 IsPreview = false
             }
             const fileExtension = fileName.split('.').pop().toLowerCase(); // Extract the extension and lowercase it
 
-            // Leer el video comprimido
+            // Read the compressed video
             let videoBlob
             if (IsPreview === true) {
                 videoBlob = data//new Blob([data], { type: 'video/mp4' });
@@ -309,10 +309,10 @@
             // Get the MIME type from the file extension
             const mimeType = mimeTypes[fileExtension] || 'application/octet-stream'; // Generic type when the extension is not in the list
 
-            // Crear el Blob con el tipo MIME correcto
+            // Create the Blob with the right MIME type
             const fileBlob = data//new Blob([data.buffer], { type: mimeType });
 
-            // Crear un div para el video y su contenido
+            // Create a div for the video and its content
 
 
             let videoURL
@@ -327,13 +327,13 @@
 
 
 
-            // Crear un div para el archivo y su contenido
+            // Create a div for the file and its content
             const videoDiv = document.createElement('div');
             videoDiv.id = 'output-video';
 
-            // Determinar el contenido del div basado en el tipo de archivo
+            // Determine the div content based on the file type
             if (mimeType.startsWith('video/')) {
-                // Si es un video
+                // If it is a video
                 videoDiv.innerHTML = `
         <a id="downloadButton" download="${fileName}" es-translation="Descargar">Download</a>
         <video id="outputVideo" style="display: block" controls src="./${videoURL}"></video>
@@ -343,7 +343,7 @@
         </div>
     `;
             } else if (mimeType.startsWith('audio/')) {
-                // Si es un audio
+                // If it is audio
                 videoDiv.innerHTML = `
         <a id="downloadButton" download="${fileName}" es-translation="Descargar">Download</a>
         <audio id="outputAudio" controls src="./${videoURL}"></audio>
@@ -353,7 +353,7 @@
         </div>
     `;
             } else if (mimeType.startsWith('image/')) {
-                // Si es una imagen
+                // If it is an image
                 videoDiv.innerHTML = `
         <a id="downloadButton" download="${fileName}" es-translation="Descargar">Download</a>
         <img id="outputImage" src="./${videoURL}" alt="${fileName}" style="max-width: 100%; height: auto;">
@@ -362,7 +362,7 @@
         </div>
     `;
             } else {
-                // Si es un tipo desconocido
+                // If it is an unknown type
                 videoDiv.innerHTML = `
         <a id="downloadButton" download="${fileName}" es-translation="Descargar">Download</a>
         <p>Unsupported file type: ${fileExtension}</p>
@@ -377,7 +377,7 @@
             }
             videoDiv.insertAdjacentHTML("afterbegin", `<h2>${(fileName).toString()}</h2>`);
 
-            // Agregar el div al contenedor de salida
+            // Append the div to the output container
             const ThisOutputContainer = parentElement
             ThisOutputContainer.appendChild(videoDiv);
             ThisOutputContainer.style.display = 'block'
@@ -389,7 +389,7 @@
 
             //downloadButton.style.display = 'block';
 
-            // Actualizar el contenedor de salida
+            // Update the output container
             const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Size in MB
             videoDiv.querySelector('#sizeOutput').textContent = 'Size: ' + sizeOutput + ' MB';
             videoDiv.querySelector('#sizeOutput').setAttribute("es-translation", 'Tamaño: ' + sizeOutput + ' MB');
@@ -589,7 +589,7 @@
             //await worker.remove(outputFileName);
 
 
-            // Mostrar contenedor de salida
+            // Show the output container
             document.getElementById('output-container').style.display = 'block';
 
 

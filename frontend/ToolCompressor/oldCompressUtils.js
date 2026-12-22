@@ -61,7 +61,7 @@ async function compressPressed(Preview) {
     videoParts = Number(document.getElementById('videoParts').value);
     if (videoParts == "") { videoParts = 1 }
 
-    // Definir mensajes de alerta en ambos idiomas
+    // Alert messages in both languages
     const messages = {
         videoInputMissing: {
             en: 'Please upload a video.',
@@ -85,23 +85,23 @@ async function compressPressed(Preview) {
 
     // Get the translated message
     function getTranslatedMessage(key) {
-        const language = getCurrentLanguage(); // Obtener el idioma actual
-        return messages[key][language];        // Retornar el mensaje traducido
+        const language = getCurrentLanguage(); // Get the current language
+        return messages[key][language];        // Return the translated message
     }
 
-    // Validaciones con mensajes en el idioma seleccionado
+    // Validations with messages in the selected language
     if (!videoInput) {
-        alert(getTranslatedMessage('videoInputMissing')); // Mostrar mensaje traducido
+        alert(getTranslatedMessage('videoInputMissing')); // Show the translated message
         return;
     }
 
     if (!durationObtained && !manualDurationStr) {
-        alert(getTranslatedMessage('durationMissing')); // Mostrar mensaje traducido
+        alert(getTranslatedMessage('durationMissing')); // Show the translated message
         return;
     }
 
     if (isNaN(targetSizeMB) || targetSizeMB <= 0) {
-        alert(getTranslatedMessage('invalidTargetSize')); // Mostrar mensaje traducido
+        alert(getTranslatedMessage('invalidTargetSize')); // Show the translated message
         return;
     }
 
@@ -170,11 +170,11 @@ async function compressPressed(Preview) {
     outputContainer.innerHTML = ''
 
     async function addVideo(data, videoPart) {
-        // Leer el video comprimido
+        // Read the compressed video
         const videoBlob = data//new Blob([data.buffer], { type: 'video/mp4' });
         const videoURL = URL.createObjectURL(videoBlob);
 
-        // Crear un div para el video y su contenido
+        // Create a div for the video and its content
         const videoDiv = document.createElement('div');
         videoDiv.id = 'output-video';
         videoDiv.innerHTML = `
@@ -197,7 +197,7 @@ async function compressPressed(Preview) {
         }
 
 
-        // Agregar el div al contenedor de salida
+        // Append the div to the output container
         document.getElementById('output-container').appendChild(videoDiv);
 
         // Update the video element and the download button
@@ -214,7 +214,7 @@ async function compressPressed(Preview) {
         }
         downloadButton.style.display = 'block';
 
-        // Actualizar el contenedor de salida
+        // Update the output container
         const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Size in MB
         videoDiv.querySelector('#sizeOutput').textContent = 'Size: ' + sizeOutput + ' MB';
         videoDiv.querySelector('#sizeOutput').setAttribute("es-translation", 'Tamaño: ' + sizeOutput + ' MB');
@@ -231,7 +231,7 @@ async function compressPressed(Preview) {
             if (timeInSeconds === null || timeInSeconds === undefined) return null;
             const hours = Math.floor(timeInSeconds / 3600);
             const minutes = Math.floor((timeInSeconds % 3600) / 60);
-            const seconds = (timeInSeconds % 60).toFixed(2); // Formato con 2 decimales
+            const seconds = (timeInSeconds % 60).toFixed(2); // 2 decimal places
             return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(5, '0')}`;
         };
 
@@ -241,7 +241,7 @@ async function compressPressed(Preview) {
         const presetArg = preset !== "default" ? ['-preset', preset] : [];
 
 
-        // Verifica los valores de startArg y endArg
+        // Check the startArg and endArg values
         //console.log('Start Arg:', startArg);
         //console.log('End Arg:', endArg);
 
@@ -250,18 +250,18 @@ async function compressPressed(Preview) {
             //'-threads', cpuThreads.toString(),
             '-hwaccel', 'auto',
             '-i', inputPath,
-            ...startArg, // Agrega el argumento de inicio si existe
-            ...endArg,   // Agrega el argumento de final si existe
+            ...startArg, // Add the start argument if present
+            ...endArg,   // Add the end argument if present
             '-r', fps,
             '-b:v', `${bitrateKbps}k`,
             ...presetArg,
             '/output/output.mp4'
         ].filter(Boolean); // Filter out falsy values to avoid empty arguments
 
-        console.log('Started FFmpeg with args:', args); // Imprime los argumentos finales
+        console.log('Started FFmpeg with args:', args); // Print the final arguments
 
         await runFFmpegCommand(args)
-        // Leer el archivo de salida
+        // Read the output file
         const data = await readVirtualFile("output/output.mp4")
         return data;
     }
@@ -273,11 +273,11 @@ async function compressPressed(Preview) {
     try {
         if (Preview == false) {
             if (videoParts == 1) {
-                // Procesar un solo video
+                // Process a single video
                 const data = await runWorker(null, null);
                 addVideo(data);
             } else {
-                // Procesar el video en partes
+                // Process the video in parts
                 const partDuration = videoDuration / videoParts; // Duration of each part
                 const promises = [];
 
@@ -287,18 +287,18 @@ async function compressPressed(Preview) {
 
                     currentPart = i + 1
 
-                    // Procesar cada parte secuencialmente
+                    // Process each part sequentially
                     const data = await runWorker(startTime, endTime);
                     addVideo(data, i);
-                    // Mostrar contenedor de salida
+                    // Show the output container
                     document.getElementById('output-container').style.display = 'block';
                 }
 
-                // Esperar a que todas las partes se procesen
+                // Wait for all parts to be processed
                 await Promise.all(promises);
             }
         } else {
-            // Procesar vista previa
+            // Process the preview
             const data = await runWorker(0, PreviewTime);
             addVideo(data);
         }
@@ -306,7 +306,7 @@ async function compressPressed(Preview) {
     } catch (error) {
         console.error("Error during video processing:", error);
     } finally {
-        // Limpia el intervalo una vez que el trabajo ha terminado
+        // Clear the interval once the work is done
         clearInterval(intervalId);
     }
 
@@ -324,7 +324,7 @@ async function compressPressed(Preview) {
 
     previewing = false
 
-    // Mostrar contenedor de salida
+    // Show the output container
     document.getElementById('output-container').style.display = 'block';
 
 }

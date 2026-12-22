@@ -223,11 +223,11 @@ export class VideoStreamClient {
   // NATIVE VIDEO EVENTS
   // ──────────────────────────────────────────────────────────────
   _bindVideoEvents() {
-    // Diagnostico: si la CSP bloquea http://localhost:PORT el error de media es
-    // generico, asi que queda registrada la URL pedida y el codigo de error.
+    // Diagnostics: if the CSP blocks http://localhost:PORT the media error is
+    // generic, so the requested URL and the error code are logged.
     this.video.addEventListener('error', () => {
       const mediaError = this.video.error;
-      console.error('[StreamClient] Error de reproduccion', {
+      console.error('[StreamClient] Playback error', {
         src: this.video.currentSrc || this.video.src,
         code: mediaError?.code,
         message: mediaError?.message,
@@ -281,7 +281,7 @@ export class VideoStreamClient {
       }
 
       console.log(`[StreamClient] Session ${this.streamId} | duration ${this.duration}s`);
-      console.log(`[StreamClient] URL del stream: ${this.baseUrl}`);
+      console.log(`[StreamClient] Stream URL: ${this.baseUrl}`);
 
       this.isSeekingInternal = true;
       this.seekLoading = false;
