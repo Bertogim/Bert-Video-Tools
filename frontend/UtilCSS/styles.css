@@ -34,7 +34,7 @@ h3 {
     border-radius: 4px;
     background-clip: padding-box;
     /* evita que el fondo tape el borde en las esquinas */
-    /* recorta a la forma con border-radius, así los hijos no se ven fuera */
+    /* clip to the border-radius shape so children don't show outside */
     overflow: hidden;
 }
 
@@ -208,7 +208,7 @@ h3 {
 }
 
 .format {
-    color: #ff9800; /* Naranja más vibrante */
+    color: #ff9800; /* More vibrant orange */
     font-weight: bold;
 }
 
@@ -226,7 +226,7 @@ h3 {
     font-weight: bold;
 }
 .gpu {
-    color: #d580ff; /* Morado más vivo */
+    color: #d580ff; /* Brighter purple */
 }
 
 .number {
@@ -454,7 +454,7 @@ video {
     width: 100%;
     border: 0px;
     display: none;
-    /* Se ocultará hasta que se suba un video */
+    /* Hidden until a video is uploaded */
     max-height: 500px;
 }
 

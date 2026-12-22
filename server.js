@@ -8,20 +8,20 @@ import { handleCommand } from './backend/api.js';
 import { addClient, removeClient, broadcast } from './backend/events.js';
 import { startTray } from './backend/modules/tray.js';
 
-// En el ejecutable SEA (build-sea.mjs) este modulo lleva el frontend y el
-// icono embebidos en base64. En desarrollo es un stub que exporta null.
+// In the SEA executable (build-sea.mjs) this module carries the frontend
+// and the icon embedded in base64. In development it is a stub exporting null.
 import seaRuntime from './sea-runtime.cjs';
 const SEA = seaRuntime;
 const SEA_ASSETS = SEA && SEA.assets ? SEA.assets : null;
 
-// ESM: __dirname no existe; en el bundle SEA esbuild lo restaura solo.
+// ESM: __dirname does not exist; in the SEA bundle esbuild restores it on its own.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PUBLIC_DIR = path.join(__dirname, 'frontend');
 const ASSETS_DIR = path.join(__dirname, 'assets');
 
-// Misma carpeta de datos que la version Tauri, para poder reutilizar
-// los modulos del backend (jobs, ffmpeg, compresor...) en los proximos pasos.
+// Same data folder as the Tauri version, so the backend modules (jobs,
+// ffmpeg, compressor...) can be reused in the coming steps.
 const APPDATA_NAME = 'bertogim-video-tools';
 const userHome = os.homedir();
 let appDataDir;
@@ -34,11 +34,11 @@ if (process.platform === 'win32') {
 }
 fs.mkdirSync(appDataDir, { recursive: true });
 
-// Persistencia del puerto elegido: la proxima vez se intenta primero el
-// puerto guardado, y si esta ocupado se busca otro(sumando +1).
+// Persist the chosen port: next time the saved port is tried first, and
+// when it is busy another one is looked up (+1).
 const PORT_FILE = path.join(appDataDir, 'standalone-port.json');
 const BASE_PORT = 25000;
-const MAX_PORT = 25100; // tope para no escanear infinito
+const MAX_PORT = 25100; // cap so the scan is not endless
 
 function loadSavedPort() {
   try {
@@ -56,16 +56,16 @@ function savePort(port) {
   }
 }
 
-// --- Instancia unica: candado atomico (O_EXCL) ------------------------------
-// Un unico proceso puede crear el lock; los demas ven el PID vivo, abren el
-// navegador en la instancia existente y se cierran. El lock es la unica
-// fuente de verdad: nada de sondas a puertos ni PID files sueltos.
+// --- Single instance: atomic lock (O_EXCL) ----------------------------------
+// A single process can create the lock; the rest see the live PID, open the
+// browser on the existing instance and exit. The lock is the single source
+// of truth: no port probes, no loose PID files.
 const LOCK_FILE = path.join(appDataDir, 'standalone.lock');
 const REPLACE = process.argv.includes('--replace');
 
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; }
-  catch (e) { return e.code === 'EPERM'; } // existe pero es de otro usuario
+  catch (e) { return e.code === 'EPERM'; } // exists but owned by another user
 }
 
 function readLock() {
@@ -78,16 +78,16 @@ function readLock() {
 
 function acquireLock() {
   try {
-    const fd = fs.openSync(LOCK_FILE, 'wx'); // EEXIST si ya hay lock
+    const fd = fs.openSync(LOCK_FILE, 'wx'); // EEXIST when a lock already exists
     fs.writeFileSync(fd, JSON.stringify({ pid: process.pid }));
     fs.closeSync(fd);
     return true;
   } catch (e) {
-    if (e.code !== 'EEXIST') return true; // no bloquear el arranque
+    if (e.code !== 'EEXIST') return true; // never block startup
     const lock = readLock();
-    if (lock && pidAlive(lock.pid)) return false; // ya hay instancia viva
+    if (lock && pidAlive(lock.pid)) return false; // a live instance already exists
     try { fs.unlinkSync(LOCK_FILE); } catch { /* nada */ }
-    return acquireLock(); // lock stale: un reintento
+    return acquireLock(); // stale lock: one retry
   }
 }
 
@@ -110,7 +110,7 @@ async function instanceInfo(port) {
   } catch { return null; }
 }
 
-// --replace: cerrar la instancia anterior barriendo los puertos conocidos
+// --replace: close the previous instance by sweeping the known ports
 async function shutdownRunning(lock) {
   const ports = new Set();
   const saved = loadSavedPort();
@@ -161,7 +161,7 @@ const MIME = {
 };
 
 function serveStatic(req, res, pathname) {
-  // Rutas limpias: /foo.html redirige (301) a /foo, y /index.html a /
+  // Clean URLs: /foo.html redirects (301) to /foo, and /index.html to /
   if (pathname.endsWith('.html')) {
     const target = pathname === '/index.html' ? '/' : pathname.slice(0, -5);
     res.writeHead(301, { 'Location': target });
@@ -172,9 +172,9 @@ function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/') rel = '/index.html';
 
-  // /assets/* sale de la carpeta assets/ de la raiz (icono, etc.); el resto
-  // de frontend/. En modo SEA (ejecutable unico) los dos salen del mapa
-  // embebido en base64 y no se toca el disco.
+  // /assets/* is served from the root assets/ folder (icon, etc.); the rest
+  // from frontend/. In SEA mode (single executable) both come from the
+  // base64 embedded map and the disk is never touched.
   const isAsset = rel.startsWith('/assets/');
   const baseDir = isAsset ? ASSETS_DIR : PUBLIC_DIR;
   let relPath = isAsset ? rel.slice('/assets/'.length) : rel;
@@ -187,7 +187,7 @@ function serveStatic(req, res, pathname) {
       return;
     }
     let key = keyFor(relPath);
-    // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
+    // No extension: try with .html (e.g. /downloading -> /downloading.html)
     if (!(key in SEA_ASSETS) && !isAsset && !path.extname(relPath) && (keyFor(relPath + '.html') in SEA_ASSETS)) {
       key = keyFor(relPath + '.html');
     }
@@ -203,13 +203,13 @@ function serveStatic(req, res, pathname) {
     return;
   }
 
-  // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
+  // No extension: try with .html (e.g. /downloading -> /downloading.html)
   if (!isAsset && !path.extname(relPath) && fs.existsSync(path.join(baseDir, relPath + '.html'))) {
     relPath = relPath + '.html';
   }
 
-  // Proteccion contra path traversal: la ruta resuelta debe quedar dentro de
-  // la carpeta base.
+  // Path traversal protection: the resolved path must stay inside the
+  // base folder.
   const filePath = path.resolve(baseDir, '.' + (relPath.startsWith('/') ? relPath : '/' + relPath));
   if (!filePath.startsWith(baseDir + path.sep) && filePath !== baseDir) {
     res.writeHead(403);
@@ -250,7 +250,7 @@ async function main() {
   const saved = loadSavedPort();
   const argvPaths = process.argv.slice(2).filter((a) => !a.startsWith('--') && fs.existsSync(a));
 
-  // --- --replace: cerrar primero la instancia anterior, si la hay ----------
+  // --- --replace: close the previous instance first, if any ----------------
   if (REPLACE) {
     const old = readLock();
     if (old && old.pid !== process.pid && pidAlive(old.pid)) {
@@ -262,7 +262,7 @@ async function main() {
     }
   }
 
-  // --- Instancia unica: si el lock ya existe y esta vivo, somos el segundo -
+  // --- Single instance: if the lock exists and is alive, we are the second -
   if (!acquireLock()) {
     const lock = readLock();
     let port = (lock && lock.port) || saved || BASE_PORT;
@@ -286,14 +286,14 @@ async function main() {
     const url = new URL(req.url, 'http://127.0.0.1');
     const pathname = url.pathname;
 
-    // API minima de momento (se ampliara en el paso 2)
+    // Minimal API for now (expanded in step 2)
     if (pathname === '/api/info') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, port: server.address().port, pid: process.pid, appDataDir }));
       return;
     }
 
-    // Usado por `node server.js --replace` para cerrar la instancia anterior
+    // Used by `node server.js --replace` to close the previous instance
     if (pathname === '/api/shutdown' && req.method === 'POST') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, bye: true }));
@@ -301,7 +301,7 @@ async function main() {
       return;
     }
 
-    // SSE: eventos del backend al navegador (sustituye a listen('backend-event'))
+    // SSE: backend events to the browser (replaces listen('backend-event'))
     if (pathname === '/api/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -315,7 +315,7 @@ async function main() {
       return;
     }
 
-    // API de comandos (sustituye a invoke('send_request', {cmd, args}))
+    // Command API (replaces invoke('send_request', {cmd, args}))
     if (pathname === '/api/cmd' && req.method === 'POST') {
       let body = '';
       req.on('data', (c) => { body += c; if (body.length > 50 * 1024 * 1024) req.destroy(); });
@@ -324,7 +324,7 @@ async function main() {
           const msg = JSON.parse(body || '{}');
           const result = await handleCommand(msg.cmd, msg.args || {});
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-          // Ojo: null es una respuesta valida (dialogo cancelado) -> no usar ??
+          // Careful: null is a valid response (cancelled dialog) -> do not use ??
           res.end(JSON.stringify({ id: msg.id ?? 0, data: result === undefined ? { success: true } : result }));
         } catch (e) {
           res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -334,7 +334,7 @@ async function main() {
       return;
     }
 
-    // Servir archivos locales por ruta (sustituye a convertFileSrc): /local/<ruta url-encoded>
+    // Serve local files by path (replaces convertFileSrc): /local/<url-encoded path>
     if (pathname.startsWith('/local/')) {
       const filePath = decodeURIComponent(pathname.slice('/local/'.length));
       if (!path.isAbsolute(filePath) || !fs.existsSync(filePath)) {
@@ -364,7 +364,7 @@ async function main() {
     serveStatic(req, res, pathname);
   });
 
-  // Orden de prueba: 1) puerto guardado (ya cargado arriba), 2) 25000, 25001, 25002...
+  // Probe order: 1) saved port (loaded above), 2) 25000, 25001, 25002...
   const candidates = [];
   if (saved) candidates.push(saved);
   for (let p = BASE_PORT; p <= MAX_PORT; p++) {
@@ -380,13 +380,13 @@ async function main() {
       break;
     } catch (err) {
       lastError = err;
-      if (err.code !== 'EADDRINUSE') break; // error distinto a "puerto ocupado": no seguimos
+      if (err.code !== 'EADDRINUSE') break; // not a "port busy" error: stop probing
       console.log(`Puerto ${port} ocupado, probando +1...`);
     }
   }
 
   if (chosen === null) {
-    console.error('No se encontro ningún puerto libre entre', BASE_PORT, 'y', MAX_PORT);
+    console.error('No free port found between', BASE_PORT, 'and', MAX_PORT);
     console.error('Último error:', lastError && lastError.message);
     process.exit(1);
   }
@@ -395,11 +395,11 @@ async function main() {
   updateLock(chosen);
   process.on('exit', releaseLock);
 
-  // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir).
-  // Vive en este proceso (Node puro); si falla, la app sigue funcionando.
-  // En modo SEA no hay carpeta assets/ en disco: el PNG sale del mapa embebido
-  // y el .ico (que el tray de Windows necesita en disco) se extrae una vez a
-  // la carpeta de datos.
+  // System tray: icon in the tray (left click = browser, right click = quit).
+  // Lives in this process (pure Node); if it fails, the app keeps running.
+  // In SEA mode there is no assets/ folder on disk: the PNG comes from the
+  // embedded map and the .ico (which the Windows tray needs on disk) is
+  // extracted once to the data folder.
   const SEA_ICO = path.join(appDataDir, 'icon.ico');
   let iconPng = null;
   if (fs.existsSync(path.join(ASSETS_DIR, 'icon.png'))) {

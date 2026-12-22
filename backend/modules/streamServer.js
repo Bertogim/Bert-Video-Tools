@@ -8,7 +8,7 @@ import { getVideoInfo } from './ffmpegUtils.js';
 const sessions = new Map();
 let serverPort = 3000;
 let serverInstance = null;
-// Tope para la busqueda de puerto libre: evita un escaneo infinito.
+// Cap for the free-port search: prevents an endless scan.
 const MAX_STREAM_PORT = 3200;
 
 /**
@@ -29,11 +29,10 @@ export async function registerStream(videoPath) {
     const videoInfo = await getVideoInfo(videoPath);
     const streamId = generateId();
 
-    // El reproductor maneja un video a la vez: al registrar uno nuevo, las
-    // sesiones anteriores ya no tienen consumidor. Antes de este cambio sus
-    // procesos se morian en el siguiente request; ahora el ffmpeg vivo puede
-    // quedar congelado indefinidamente (retencion de RAM/VRAM), asi que se
-    // liberan aqui mismo.
+    // The player handles one video at a time: when a new one is registered,
+    // previous sessions no longer have a consumer. Before this change their
+    // processes died on the next request; now a live ffmpeg can stay frozen
+    // indefinitely (RAM/VRAM retention), so it is released right here.
     for (const [oldId, oldSession] of sessions) {
       if (oldId === streamId) continue;
       if (oldSession.live) {
@@ -137,9 +136,9 @@ function trySpawnEncoder(encoderName, videoPath, startSec, hasAudio) {
       //'-re', 
       '-readrate', '1', // Force reading at native framerate (1x)
       '-readrate_catchup', '1000',
-      // Rafaga inicial: los primeros segundos de entrada se leen sin respetar
-      // el readrate, para que el primer fragmento llegue de inmediato. El
-      // ritmo 1x se impone despues del burst (estado estacionario intacto).
+      // Initial burst: the first seconds of input are read without honoring
+      // the readrate so the first chunk arrives immediately. The 1x pace kicks
+      // in after the burst (steady state untouched).
       '-readrate_initial_burst', '5',
       '-hwaccel', 'auto', // Attempt automatic hardware decoding
     ];
@@ -281,16 +280,16 @@ async function handleRequest(req, res) {
 
   session.requestVersion += 1;
 
-  // Limite de la cache de bytes ya producidos por el ffmpeg vivo: si una
-  // reconexion llega cuando la cache desbordo, no queda mas remedio que
-  // relanzar el ffmpeg desde el punto pedido.
+  // Cap on the cache of bytes already produced by the live ffmpeg: if a
+  // reconnect arrives after the cache overflowed, the only option left is
+  // to relaunch ffmpeg from the requested point.
   const MAX_CACHE_BYTES = 96 * 1024 * 1024;
 
-  // Reutilizar el ffmpeg vivo si se vuelve a pedir el MISMO punto de inicio.
-  // Los navegadores abren una conexion de sondeo, leen las cabeceras, la
-  // cierran y reconectan; con -readrate 1 (produccion a ritmo 1x) cada
-  // relanzamiento costaba el TTFB completo de nuevo, y la suma de
-  // reconexiones era la latencia inicial de carga.
+  // Reuse the live ffmpeg when the SAME start point is requested again.
+  // Browsers open a probing connection, read the headers, close it and
+  // reconnect; with -readrate 1 (production at 1x pace) every relaunch paid
+  // the full TTFB again, and the sum of reconnections was the initial
+  // loading latency.
   let live = session.live;
   const canReuse = !!(
     live &&
@@ -302,7 +301,7 @@ async function handleRequest(req, res) {
   );
 
   if (!canReuse) {
-    // Punto distinto (seek) o proceso muerto: fuera el ffmpeg anterior y sus viewers.
+    // Different point (seek) or dead process: drop the previous ffmpeg and its viewers.
     if (live) {
       for (const v of Array.from(live.viewers)) {
         try { if (!v.writableEnded) v.end(); } catch (_) { }
@@ -356,9 +355,9 @@ async function handleRequest(req, res) {
     session.currentProcess = activeChild;
     activeChild.isSuspended = false;
 
-    // Cache de sesion: todos los bytes producidos por este ffmpeg para este
-    // punto de inicio. Al reconectar al mismo punto se reenvian y el viewer
-    // se engancha al proceso vivo, sin relanzar nada.
+    // Session cache: every byte produced by this ffmpeg for this start
+    // point. When reconnecting to the same point they are replayed and the
+    // viewer latches onto the live process, with no relaunch.
     const proc = activeChild;
     live = session.live = {
       startSec,
@@ -371,8 +370,8 @@ async function handleRequest(req, res) {
       overflowed: false
     };
 
-    // 'data' se registra UNA VEZ por proceso: cada chunk va a la cache y a
-    // todos los viewers enganchados (con reutilizacion puede haber varios).
+    // 'data' is registered ONCE per process: each chunk goes to the cache
+    // and to every attached viewer (several can exist with reuse).
     proc.stdout.on('data', (chunk) => {
       const l = session.live;
       if (!l || l.proc !== proc) return;
@@ -381,17 +380,17 @@ async function handleRequest(req, res) {
         l.bytes += chunk.length;
         if (l.bytes > MAX_CACHE_BYTES) {
           l.overflowed = true;
-          l.chunks = null; // liberar memoria; la proxima reconexion requerira respawn
+          l.chunks = null; // free memory; the next reconnect will require a respawn
         }
       }
       if (l.viewers.size === 0) {
-        // Nadie conectado: congelar la produccion (ahorro de CPU/RAM); al
-        // reconectar se reenvia la cache y se continua desde ese punto.
+        // Nobody connected: freeze production (saves CPU/RAM); on reconnect
+        // the cache is replayed and streaming resumes from that point.
         if (!l.paused) { l.paused = true; proc.stdout.pause(); }
         return;
       }
       if (l.backedUp.size >= l.viewers.size) {
-        // Todos los viewers atasados: que el buffer del pipe haga de colchon.
+        // All viewers stalled: let the pipe buffer act as the cushion.
         if (!l.paused) { l.paused = true; proc.stdout.pause(); }
         return;
       }
@@ -403,7 +402,7 @@ async function handleRequest(req, res) {
       }
     });
 
-    // Si el proceso muere, cerrar limpiamente todos los viewers enganchados.
+    // When the process dies, cleanly close every attached viewer.
     proc.on('exit', (code) => {
       const l = session.live;
       console.log(`[StreamServer] FFmpeg process exited with code ${code} for session ${streamId}`);
@@ -419,21 +418,21 @@ async function handleRequest(req, res) {
     });
   }
 
-  // Respuesta SIEMPRE 200 chunked, sin Accept-Ranges ni Content-Range: los
-  // navegadores lo tratan como un stream en vivo y no reconectan por offset
-  // de bytes (el seek lo hace el cliente con &start=<seg>, que es otra URL).
-  // Anunciar rangos falsos (0-999999999999/1000000000000) hacia que el
-  // navegador reconectara pidiendo offsets enormes y el servidor reiniciara
-  // el ffmpeg en cada intento: ese bucle era la latencia de arranque.
+  // Response is ALWAYS 200 chunked, without Accept-Ranges or Content-Range:
+  // browsers treat it as a live stream and do not reconnect by byte offset
+  // (seeking is done client-side with &start=<sec>, which is another URL).
+  // Advertising fake ranges (0-999999999999/1000000000000) caused the
+  // browser to reconnect requesting huge offsets and the server to restart
+  // ffmpeg on every attempt: that loop was the startup latency.
   res.writeHead(200, {
     'Content-Type': 'video/mp4',
     'Connection': 'keep-alive',
     'Transfer-Encoding': 'chunked'
   });
 
-  // Enganchar el viewer ANTES de reenviar la cache: el reenvio es sincrono y
-  // no puede intercalarse con los eventos 'data' (Node es single-thread), asi
-  // que no se pierde ningun chunk entre el reenvio y el directo.
+  // Attach the viewer BEFORE replaying the cache: the replay is synchronous
+  // and cannot interleave with 'data' events (Node is single-threaded), so
+  // no chunk is lost between the replay and the live feed.
   live.viewers.add(res);
   if (live.chunks) {
     for (const chunk of live.chunks) {
@@ -443,15 +442,15 @@ async function handleRequest(req, res) {
     }
   }
 
-  // Reanudar la produccion al tener viewer (podria venir congelada si el
-  // ffmpeg quedo sin nadie conectado).
+  // Resume production once there is a viewer (it may be frozen if the
+  // ffmpeg was left with nobody connected).
   if (live.paused && live.viewers.size > 0) {
     live.paused = false;
     try { live.proc.stdout.resume(); } catch (_) { }
   }
 
-  // Backpressure por viewer: solo se pausa la lectura del proceso cuando
-  // TODOS los viewers estan atascados; se reanuda cuando alguno drena.
+  // Per-viewer backpressure: process reading is only paused when ALL
+  // viewers are stalled; it resumes as soon as one drains.
   res.on('drain', () => {
     const l = session.live;
     if (!l || l.proc !== live.proc) return;
@@ -462,8 +461,8 @@ async function handleRequest(req, res) {
     }
   });
 
-  // Al cerrarse la conexion SOLO se desengancha el viewer: el ffmpeg sigue
-  // vivo (congelado si no queda nadie) para reutilizarlo en la reconexion.
+  // On connection close the viewer is ONLY detached: the ffmpeg stays
+  // alive (frozen when nobody remains) for reuse on the next reconnect.
   const removeViewer = () => {
     const l = session.live;
     if (!l || l.proc !== live.proc) return;
@@ -497,8 +496,8 @@ export function startStreamServer(startPort = 3000) {
     return Promise.resolve(serverPort);
   }
 
-  // Sin tope la recursion iba subiendo puertos sin limite si habia muchos
-  // ocupados, colgando el arranque del backend indefinidamente.
+  // Without the cap the recursion kept climbing ports without limit when
+  // many were busy, hanging the backend startup indefinitely.
   if (startPort > MAX_STREAM_PORT) {
     return Promise.reject(
       new Error(`No se encontro un puerto libre entre el ${startPort - (MAX_STREAM_PORT - 3000)} y el ${MAX_STREAM_PORT}`)

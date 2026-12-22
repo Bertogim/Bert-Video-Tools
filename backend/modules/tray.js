@@ -1,17 +1,17 @@
-// Bandeja del sistema en Node puro (sin Python, sin scripts externos).
+// System tray in pure Node (no Python, no external scripts).
 //
 // - Linux: StatusNotifierItem (org.kde.StatusNotifierItem) + menu
-//   (com.canonical.dbusmenu) sobre D-Bus via dbus-next (JS puro, se empaqueta
-//   bien dentro de un ejecutable SEA). El icono se envia como IconPixmap
-//   (ARGB big-endian, tal y como pide la especificacion SNI), asi que no hace
-//   falta ningun fichero en disco: en modo SEA el PNG embebido vale.
-// - Windows: NotifyIcon de WinForms via PowerShell incrustado (mismo patron
-//   que powershellPick en api.js). Ahi si hace falta un .ico en disco.
+//   (com.canonical.dbusmenu) over D-Bus via dbus-next (pure JS, packages
+//   fine inside a SEA executable). The icon is sent as IconPixmap
+//   (ARGB big-endian, as the SNI spec requires), so no file on disk is
+//   needed: in SEA mode the embedded PNG is enough.
+// - Windows: WinForms NotifyIcon via embedded PowerShell (same pattern as
+//   powershellPick in api.js). There a .ico on disk is actually required.
 //
-// El tray vive EN ESTE PROCESO (antes era un hijo python con watchdog): si el
-// servidor muere, el proceso entero muere y el icono desaparece solo, asi que
-// el watchdog del antiguo tray.py sobra. Solo queda un watchdog en Windows
-// (PowerShell es un proceso aparte por fuerza).
+// The tray lives IN THIS PROCESS (it used to be a python child with a
+// watchdog): if the server dies, the whole process dies and the icon
+// disappears on its own, so the old tray.py watchdog is unnecessary. Only
+// the Windows watchdog remains (PowerShell is a separate process anyway).
 
 import { spawn } from 'child_process';
 import fs from 'fs';
@@ -24,7 +24,7 @@ const { Interface, property, method, signal } = dbus.interface;
 const ITEM_PATH = '/StatusNotifierItem';
 const MENU_PATH = '/StatusNotifierItem/MenuBar';
 
-// PNG (RGBA) -> ARGB32 en orden de red (A,R,G,B), formato que espera SNI.
+// PNG (RGBA) -> ARGB32 in network order (A,R,G,B), the format SNI expects.
 function pngToArgb(buf) {
   const img = PNG.sync.read(buf);
   const argb = Buffer.alloc(img.width * img.height * 4);
@@ -52,7 +52,7 @@ class StatusNotifierItemIface extends Interface {
   get Status() { return 'Active'; }
   get WindowId() { return 0; }
   get IconName() { return ''; }
-  // La especificacion SNI pide a(iiay): lista de (width, height, datos ARGB).
+  // The SNI spec asks for a(iiay): a list of (width, height, ARGB data).
   get IconPixmap() {
     const p = this.svc.pixmap;
     return p ? [[p.width, p.height, p.data]] : [];
@@ -69,10 +69,10 @@ class StatusNotifierItemIface extends Interface {
 
   Activate(x, y) { try { this.svc.onOpen(); } catch {} }
   SecondaryActivate(x, y) { try { this.svc.onOpen(); } catch {} }
-  Scroll(delta, orientation) { /* nada */ }
-  ContextMenu(x, y) { /* el host abre el menu el solo via dbusmenu */ }
+  Scroll(delta, orientation) { /* nothing */ }
+  ContextMenu(x, y) { /* the host opens the menu itself via dbusmenu */ }
 
-  // Senales (dbus-next reemplaza estos metodos para emitir sobre el bus).
+  // Signals (dbus-next replaces these methods to emit on the bus).
   NewIcon() {}
   NewTitle() {}
   NewStatus(s) {}
@@ -89,16 +89,16 @@ class DbusMenuIface extends Interface {
   get Status() { return 'normal'; }
   get IconThemePath() { return []; }
 
-  // libdbusmenu (xapp/Cinnamon) declara la salida como DOS argumentos:
-  // 'u' y '(ia{sv}av)' SIN desenvolver (firma total '(u(ia{sv}av))').
-  // El spec de SNI dice 'v', pero GDBus compara la firma literal y rechaza
-  // '(uv)' con "returned type '(uv)' but expected '(u(ia{sv}av))'".
+  // libdbusmenu (xapp/Cinnamon) declares the output as TWO arguments:
+  // 'u' and '(ia{sv}av)' UNWRAPPED (total signature '(u(ia{sv}av))').
+  // The SNI spec says 'v', but GDBus compares the literal signature and
+  // rejects '(uv)' with "returned type '(uv)' but expected '(u(ia{sv}av))'".
   GetLayout(parentId, recursionDepth, propertyNames) {
     return [this.svc.revision, this.svc.layoutVariant(parentId)];
   }
   // (ai ids, as propertyNames) -> a(ia{sv})
-  // OJO: outSignature tiene UN solo miembro, dbus-next envuelve el retorno
-  // el solo (body = [body]); devolver el array directamente, sin envolver.
+  // NOTE: outSignature has a SINGLE member, dbus-next wraps the return
+  // value by itself (body = [body]); return the array directly, unwrapped.
   GetGroupProperties(ids, propertyNames) {
     return ids.map((id) => [id, this.svc.itemProps(id)]);
   }
@@ -109,8 +109,8 @@ class DbusMenuIface extends Interface {
   // (i id) -> b
   AboutToShow(id) { return false; }
   // (i id, s event, v data, u timestamp)
-  // Solo 'clicked' dispara acciones; 'opened'/'closed' (al desplegar el
-  // menu) llegan aqui tambien y no deben abrir la app.
+  // Only 'clicked' triggers actions; 'opened'/'closed' (when the menu is
+  // expanded) also arrive here and must not open the app.
   Event(id, event, data, timestamp) { if (event === 'clicked') this.svc.click(id); }
   EventGroup(events) {
     for (const ev of events) if (ev[1] === 'clicked') this.svc.click(ev[0]);
@@ -124,11 +124,11 @@ class DbusMenuIface extends Interface {
   ItemActivationRequested(id, timestamp) { /* senal */ }
 }
 
-// Decoradores aplicados a mano: dbus-next usa el formato legacy de Babel
-// (descriptor = { key, descriptor }, con finisher que hay que ejecutar).
-// Aplicamos el decorador, ejecutamos su finisher y, para las senales
-// (que reescriben el metodo para emitir), volvemos a definirlo en el
-// prototipo con el valor devuelto.
+// Decorators applied by hand: dbus-next uses Babel's legacy format
+// (descriptor = { key, descriptor }, with a finisher that must be run).
+// We apply the decorator, run its finisher and, for signals (which rewrite
+// the method to emit), redefine it on the prototype with the returned
+// value.
 const D = (decorator, opts, klass, key) => {
   const desc = { key, descriptor: Object.getOwnPropertyDescriptor(klass.prototype, key) };
   const result = decorator(opts)(desc);
@@ -180,14 +180,14 @@ D(signal, { signature: 'ui' }, DbusMenuIface, 'LayoutUpdated');
 D(signal, { signature: 'a(ia{sv})a(ias)' }, DbusMenuIface, 'ItemsPropertiesUpdated');
 D(signal, { signature: 'iu' }, DbusMenuIface, 'ItemActivationRequested');
 
-// Nombres de watcher SNI conocidos + rutas tipicas. Cinnamon/Mint usa la
-// variante xapp (org.x.StatusNotifierWatcher), el resto la clasica de KDE.
+// Known SNI watcher names + typical paths. Cinnamon/Mint uses the xapp
+// variant (org.x.StatusNotifierWatcher), the rest the classic KDE one.
 const WATCHERS = [
   'org.kde.StatusNotifierWatcher',
   'org.x.StatusNotifierWatcher',
   'org.ayatana.StatusNotifierWatcher',
 ];
-// Cinnamon/Mint (xapp) usa /org/x/StatusNotifierWatcher; el resto, la raiz.
+// Cinnamon/Mint (xapp) uses /org/x/StatusNotifierWatcher; the rest, the root.
 const WATCHER_PATHS = [
   '/org/x/StatusNotifierWatcher',
   '/StatusNotifierWatcher',
@@ -216,8 +216,8 @@ async function tryRegister(bus, watcher, watcherPath, itemName) {
     signature: 's',
     body: [itemName],
   });
-  // Con timeout: si un watcher no responde, no puede bloquear el bucle de
-  // reintentos para siempre.
+  // With a timeout: an unresponsive watcher cannot block the retry loop
+  // forever.
   await Promise.race([
     bus.call(msg),
     new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000)),
@@ -225,8 +225,8 @@ async function tryRegister(bus, watcher, watcherPath, itemName) {
 }
 
 async function registerLoop(bus, itemName) {
-  // Reintentos largos: si el panel no esta todavia (arranque de sesion), el
-  // icono aparece en cuanto el watcher este disponible.
+  // Long retries: when the panel is not up yet (session startup), the icon
+  // appears as soon as the watcher becomes available.
   for (let round = 0; round < 20; round++) {
     for (const watcher of WATCHERS) {
       for (const watcherPath of WATCHER_PATHS) {
@@ -234,7 +234,7 @@ async function registerLoop(bus, itemName) {
           await tryRegister(bus, watcher, watcherPath, itemName);
           console.log(`Bandeja registrada en ${watcher}${watcherPath}`);
           return true;
-        } catch { /* probamos la siguiente combinacion */ }
+        } catch { /* try the next combination */ }
       }
     }
     await new Promise((r) => setTimeout(r, 30000));
@@ -273,8 +273,8 @@ async function startTrayLinux({ port, url, onOpen, onQuit, iconPng }) {
   const itemName = `org.kde.StatusNotifierItem-${process.pid}-1`;
   await bus.requestName(itemName);
 
-  // Aviso a clientes ya conectados (Cinnamon construye el cliente antes de
-  // que terminemos de registrar): les empuja el layout.
+  // Notify already-connected clients (Cinnamon builds its client before we
+  // finish registering): push the layout to them.
   try { menu.LayoutUpdated(svc.revision, 0); } catch {}
 
   registerLoop(bus, itemName).catch(() => {});
@@ -289,7 +289,7 @@ async function startTrayLinux({ port, url, onOpen, onQuit, iconPng }) {
 }
 
 // ---------------------------------------------------------------------------
-// Windows: NotifyIcon via PowerShell (proceso aparte -> si mantiene watchdog)
+// Windows: NotifyIcon via PowerShell (separate process -> watchdog still needed)
 // ---------------------------------------------------------------------------
 
 const PS_TRAY = String.raw`
@@ -357,7 +357,7 @@ function startTrayWindows({ port, url, appDataDir, iconIcoPath }) {
 }
 
 // ---------------------------------------------------------------------------
-// API publica
+// Public API
 // ---------------------------------------------------------------------------
 
 export async function startTray(opts) {

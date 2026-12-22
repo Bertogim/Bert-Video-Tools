@@ -1,14 +1,14 @@
-/* Launcher de Bert Video Tools para Windows.
+/* Bert Video Tools launcher for Windows.
  *
- * Es un exe minimo (~20 KB) que busca Node.js y lanza "node server.js" desde
- * su propia carpeta. La app vive en el tray y abre el navegador; este launcher
- * no abre ninguna ventana consola (se compila con -mwindows) y se queda
- * esperando hasta que la app se cierra.
+ * A minimal exe (~20 KB) that looks for Node.js and launches "node server.js"
+ * from its own folder. The app lives in the tray and opens the browser; this
+ * launcher opens no console window (compiled with -mwindows) and waits until
+ * the app exits.
  *
- * Orden de busqueda de node.exe:
- *   1. runtime\node.exe junto al launcher (portable, viene en el ZIP)
- *   2. node.exe en el PATH
- *   3. C:\Program Files\nodejs\node.exe (instalador oficial)
+ * node.exe lookup order:
+ *   1. runtime\node.exe next to the launcher (portable, shipped in the ZIP)
+ *   2. node.exe on the PATH
+ *   3. C:\Program Files\nodejs\node.exe (official installer)
  * Si no hay Node, avisa con un dialogo y abre https://nodejs.org.
  */
 #include <windows.h>
@@ -32,13 +32,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     char dir[MAX_PATH], node[MAX_PATH];
     exeDir(dir, MAX_PATH);
 
-    /* 1) node portable del ZIP */
+    /* 1) portable node from the ZIP */
     snprintf(node, MAX_PATH, "%s\\runtime\\node.exe", dir);
-    /* 1b) node.exe suelto junto al launcher */
+    /* 1b) bare node.exe next to the launcher */
     if (!fileExists(node)) snprintf(node, MAX_PATH, "%s\\node.exe", dir);
-    /* 2) node en el PATH */
+    /* 2) node on the PATH */
     if (!fileExists(node) && SearchPathA(NULL, "node.exe", NULL, MAX_PATH, node, NULL) == 0) {
-        /* 3) instalador oficial */
+        /* 3) official installer */
         snprintf(node, MAX_PATH, "C:\\Program Files\\nodejs\\node.exe");
         if (!fileExists(node)) {
             MessageBoxA(NULL,
@@ -57,7 +57,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     PROCESS_INFORMATION pi;
     ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
     ZeroMemory(&pi, sizeof(pi));
-    /* CREATE_NO_WINDOW: server.js imprime logs que no interesan al usuario. */
+    /* CREATE_NO_WINDOW: server.js prints logs the user does not care about. */
     if (!CreateProcessA(node, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
         MessageBoxA(NULL, "No se pudo iniciar Node.js.", "Bert Video Tools", MB_ICONERROR | MB_OK);
         return 1;

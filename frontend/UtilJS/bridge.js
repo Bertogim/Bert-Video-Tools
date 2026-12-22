@@ -145,7 +145,7 @@ backendCommand('app_diagnostics')
   .then((diag) => console.log('[diagnostics]', diag))
   .catch((err) => console.error('[diagnostics error]', err));
 
-// Si la app se abrió con una ruta por argumento (Abrir con / arrastrar al icono)
+// If the app was opened with a path argument (Open with / drag onto the icon)
 const openParam = new URLSearchParams(window.location.search).get('open');
 if (openParam) {
   for (const cb of dragDropCallbacks) cb({ type: 'drop', paths: [openParam] });

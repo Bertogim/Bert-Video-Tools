@@ -1,6 +1,6 @@
-// API de comandos del backend, reutilizando los modulos existentes.
-// Sustituye al bucle readline de node_main.js: en vez de leer JSON por
-// stdin, aqui cada comando llega por POST /api/cmd.
+// Backend command API, reusing the existing modules.
+// Replaces the readline loop of node_main.js: instead of reading JSON from
+// stdin, each command arrives via POST /api/cmd.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -23,7 +23,7 @@ let STARTED = false;
 
 async function startAll() {
   broadcast('navigate', '/downloading.html');
-  // El servidor de streaming arranca en su propio puerto (busca libre y lo guarda)
+  // The streaming server starts on its own port (finds a free one and saves it)
   try {
     streamPort = await startStreamServer(3000);
     console.log(`[Backend] Servidor de streaming en el puerto ${streamPort}`);
@@ -95,16 +95,16 @@ async function openFolder(folderPath) {
   return { success: true };
 }
 
-// --- Dialogos nativos del SO (sustituyen a @tauri-apps/plugin-dialog) ------
+// --- Native OS dialogs (replace @tauri-apps/plugin-dialog) -----------------
 function zenityFile({ multiple = false, directory = false, save = false, defaultPath = null, extensions = [] } = {}) {
   const args = ['--file-selection'];
   if (multiple) args.push('--multiple', '--separator=\n');
   if (directory) args.push('--directory');
   if (save) args.push('--save', '--confirm-overwrite');
   if (defaultPath) args.push('--filename=' + defaultPath);
-  // Un UNICO filtro nombrado con todos los patrones: zenity crea un filtro
-  // seleccionable por cada --file-filter, y con varios filtros sin nombre solo
-  // se mostraba el primero (p.ej. solo *.mp4) salvo que se cambiara a mano.
+  // A SINGLE named filter with all the patterns: zenity creates a selectable
+  // filter per --file-filter, and with several unnamed filters only the first
+  // one was shown (e.g. only *.mp4) unless changed by hand.
   if (extensions.length) {
     args.push('--file-filter=Admitidos | ' + extensions.map(e => '*.' + e).join(' '));
     args.push('--file-filter=Todos los archivos | *');
@@ -118,7 +118,7 @@ function zenityFile({ multiple = false, directory = false, save = false, default
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('close', (code) => {
       if (code === 0) resolve(out.trim() ? (multiple ? out.trim().split('\n') : out.trim()) : null);
-      else if (code === 1 && !err.trim()) resolve(null); // usuario cancelo
+      else if (code === 1 && !err.trim()) resolve(null); // user cancelled
       else reject(new Error('zenity failed: ' + err));
     });
     proc.on('error', reject);
@@ -180,7 +180,7 @@ export async function handleCommand(cmd, args = {}) {
     case 'saveFile': return pickFile('save', { defaultPath: args.name, extensions: args.extensions || [] });
     case 'openDirectory': return pickFile('directory', {});
     case 'readClipboard': {
-      // En Linux se lee el portapapeles con xclip; en Windows con PowerShell
+      // On Linux the clipboard is read with xclip; on Windows with PowerShell
       if (process.platform === 'win32') {
         return new Promise((resolve) => {
           const proc = spawn('powershell', ['-NoProfile', '-Command', 'Get-Clipboard']);
@@ -217,7 +217,7 @@ export async function handleCommand(cmd, args = {}) {
       return { started: false, alreadyStarted: true };
     }
     case 'openPaths': {
-      // Abrir rutas que llegan por argv / "Abrir con" / arrastrar al icono
+      // Open paths arriving via argv / "Open with" / drag onto the icon
       const paths = Array.isArray(args.paths) ? args.paths : [args.path];
       broadcast('open-paths', paths.filter(Boolean));
       return { success: true, count: paths.length };

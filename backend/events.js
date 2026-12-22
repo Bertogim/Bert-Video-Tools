@@ -1,5 +1,5 @@
-// Hub de eventos servidor -> navegador (SSE).
-// Sustituye al process.stdout.write + listen('backend-event') de Tauri.
+// Server -> browser event hub (SSE).
+// Replaces Tauri's process.stdout.write + listen('backend-event').
 const clients = new Set();
 
 export function addClient(res) {
@@ -10,7 +10,7 @@ export function removeClient(res) {
   clients.delete(res);
 }
 
-// Envia un evento a todos los navegadores conectados.
+// Sends an event to every connected browser.
 export function broadcast(action, message) {
   const payload = 'data: ' + JSON.stringify({ data: { action: action, message: message } }) + '\n\n';
   for (const res of clients) {

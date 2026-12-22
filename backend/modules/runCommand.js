@@ -27,30 +27,30 @@ function stripQuotesFromArgs(args) {
   });
 }
 
-// Función para asegurar que la carpeta existe
+// Ensure the output folder exists
 function ensurePathExists(dirPath) {
-  // 1. Validar entrada
+  // 1. Validate input
   if (typeof dirPath !== 'string' || !dirPath.trim()) {
-    throw new Error('La ruta debe ser un string no vacío');
+    throw new Error('Path must be a non-empty string');
   }
 
-  // 2. Normalizar la ruta (opcional, pero recomendado)
+  // 2. Normalize the path (optional, but recommended)
   const normalizedPath = path.normalize(dirPath);
 
   try {
-    // 3. Crear carpeta si no existe (con recursive: true para subcarpetas)
+    // 3. Create the folder when missing (recursive: true covers subfolders)
     if (!fs.existsSync(normalizedPath)) {
       fs.mkdirSync(normalizedPath, { recursive: true });
       console.log(`✔ Carpeta creada: ${normalizedPath}`);
     }
-    return normalizedPath; // Devuelve la ruta normalizada
+    return normalizedPath; // Returns the normalized path
   } catch (error) {
     console.error(`✖ Error al crear la carpeta "${normalizedPath}":`, error.message);
-    throw error; // Relanza el error para manejo externo
+    throw error; // Re-throw for external handling
   }
 }
 
-// Modificar la función sendMessageToFrontend para soportar ping/pong
+// Extend sendMessageToFrontend to support ping/pong
 import { broadcast } from '../events.js';
 function sendMessageToFrontend(action, message) {
   broadcast(action, message);
@@ -61,48 +61,48 @@ function parseArgsStringToArgv(commandString) {
   return commandString.match(regex) || [];
 }
 
-// Función para extraer paths (mejorada para Windows)
+// Extract paths from an ffmpeg command (improved for Windows)
 function extractPathsFromArgs(args) {
   const inputPaths = [];
   let outputPath = null;
 
-  // Helper: extrae contenido entre comillas dobles, si existe.
+  // Helper: extract content between double quotes, when present.
   const unquote = (s) => {
     const m = s.match(/^"(.*)"$/);
     return m ? m[1] : s;
   };
 
-  // Primero, recogemos los inputs: cada '-i' seguido de un argumento con comillas.
+  // First, collect the inputs: each '-i' followed by a quoted argument.
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '-i' && i + 1 < args.length) {
       const candidate = args[i + 1];
       const quotedMatch = candidate.match(/^"(.*)"$/);
       if (quotedMatch) {
         inputPaths.push(unquote(candidate));
-        i++; // saltamos el siguiente porque ya lo procesamos como input
+        i++; // skip the next one, already consumed as an input
       }
     }
   }
 
-  // Luego, buscamos todos los paths entre comillas en orden.
+  // Then, collect every quoted path in order.
   const allQuoted = [];
   for (const arg of args) {
     const m = arg.match(/^"(.*)"$/);
     if (m) allQuoted.push(m[1]);
   }
 
-  // De los paths entre comillas, el output es el último que no está en inputPaths
+  // Among the quoted paths, the output is the last one not present in inputPaths
   for (let i = allQuoted.length - 1; i >= 0; i--) {
     const candidate = allQuoted[i];
-    // Si aparece más veces como input (por ejemplo input y output igual), 
-    // preferimos uno que no haya sido ya recogido como input en esa posición.
+    // If it also appears as an input (e.g. same path for input and output), 
+    // prefer one that was not already collected as an input at that position.
     if (!inputPaths.includes(candidate) || inputPaths.indexOf(candidate) !== i) {
       outputPath = candidate;
       break;
     }
   }
 
-  // Fallback: si no encontró ninguno distinto, toma el último entre comillas
+  // Fallback: when no distinct one is found, take the last quoted path
   if (!outputPath && allQuoted.length) {
     outputPath = allQuoted[allQuoted.length - 1];
   }
@@ -113,8 +113,8 @@ function extractPathsFromArgs(args) {
 
 
 /**
- * Devuelve el siguiente numero de carpeta de salida y lo incrementa.
- * Antes devolvia `undefined`, lo que rompia a quien lo usara como contador.
+ * Returns the next output folder number and increments it.
+ * Previously it returned `undefined`, which broke callers using it as a counter.
  */
 function newFolderNum() {
   const current = Number(storage.get('OutputFolderNum'));
@@ -124,60 +124,60 @@ function newFolderNum() {
 }
 
 
-// runFFmpeg con logs completos y progreso
+// runFFmpeg with full logs and progress
 async function runCommandWithProgress(commandType, args, onProgress = () => { }) {
   const isWindows = process.platform === 'win32';
 
-  // Usar ffmpeg.exe en Windows, ffmpeg en Linux/macOS, pero siempre desde binariesPath
+  // Use ffmpeg.exe on Windows, ffmpeg on Linux/macOS, always from binariesPath
   const ffmpegPath = path.join(
     binariesPath,
     isWindows ? commandType + '.exe' : commandType
   );
 
   try {
-    // Insertar progreso si no está ya: usaremos -progress pipe:1 y también deshabilitamos buffering excesivo
-    // FFmpeg manda el progreso a stdout cuando se usa -progress pipe:1
-    // Para no romper comandos que ya tengan -progress, chequeamos
+    // Insert progress flags when missing: use -progress pipe:1 and disable excessive buffering
+    // FFmpeg writes progress to stdout when -progress pipe:1 is used
+    // To avoid breaking commands that already pass -progress, check first
     if (!args.includes('-progress')) {
       args.push('-progress', 'pipe:1');
     }
 
-    // 4. Ejecutar FFmpeg con rutas normalizadas
+    // 4. Run FFmpeg with normalized paths
     return new Promise((resolve, reject) => {
       const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 
       let fullLog = '';
       let progressBuffer = '';
 
-      // FFmpeg manda la mayoría de logs a stderr; progreso estructurado va por stdout con -progress pipe:1
+      // FFmpeg writes most logs to stderr; structured progress goes to stdout via -progress pipe:1
       child.stderr.on('data', (chunk) => {
         const text = chunk.toString();
         fullLog += text;
-        // Opcional: también puedes exponer los mensajes crudos al callback si deseas
+        // Optional: raw messages can also be exposed to the callback
         onProgress({ type: 'log', raw: text });
       });
 
       child.stdout.on('data', (chunk) => {
         const text = chunk.toString();
-        fullLog += text; // incluir también progreso si quieres
+        fullLog += text; // progress is included here too
         progressBuffer += text;
 
-        // FFmpeg envía bloques como:
+        // FFmpeg sends blocks like:
         // key=value\n
         // ...
         // progress=continue\n
         // ...
         // progress=end\n
-        // Procesamos por bloques completos
+        // Process complete blocks
         const parts = progressBuffer.split(/\r?\n/);
-        // Si no termina en línea vacía, el último está incompleto: lo dejamos en buffer
+        // When it does not end with an empty line, the last block is incomplete: keep buffering
         if (progressBuffer.endsWith('\n') || progressBuffer.endsWith('\r')) {
           progressBuffer = '';
         } else {
           progressBuffer = parts.pop() || '';
         }
 
-        // Parsear cada bloque separado por "progress=" como delimitador
+        // Parse each block using "progress=" as the delimiter
         let current = {};
         parts.forEach((line) => {
           if (!line) return;
@@ -201,7 +201,7 @@ async function runCommandWithProgress(commandType, args, onProgress = () => { })
       child.on('close', (code, signal) => {
         const success = code === 0;
         if (success) {
-          // último progreso final
+          // final progress
           //onProgress({ type: 'progress', data: { progress: 'end' } });
           console.log('[run' + commandType + ']', 'Terminado');
           resolve({
@@ -239,19 +239,19 @@ function removeCommandPrefix(commandString) {
 
 async function runCommand(folderID, command) {
   try {
-    // 1. Limpiar y parsear el comando
+    // 1. Clean up and parse the command
     const commandType = detectMediaCommand(command);
 
     const cleanedCommand = removeCommandPrefix(command);
     let args = parseArgsStringToArgv(cleanedCommand);
 
-    // 2. Verificar y normalizar paths
+    // 2. Verify and normalize paths
     const { inputPaths, outputPath } = extractPathsFromArgs(args);
 
-    // Primero quitamos las comillas de los args para poder sustituirlos correctamente
+    // First strip the quotes from the args so they can be substituted correctly
     args = stripQuotesFromArgs(args);
 
-    // Normalizar rutas para la plataforma actual: convertir backslashes (Windows) a separador de la plataforma
+    // Normalize paths for the current platform: convert Windows backslashes to the platform separator
     const normalizePathForPlatform = (p) => {
       if (!p) return p;
       return path.normalize(p.replace(/\\/g, path.sep));
@@ -260,25 +260,25 @@ async function runCommand(folderID, command) {
     const normalizedInputPaths = inputPaths.map(normalizePathForPlatform);
     const normalizedOutputPath = normalizePathForPlatform(outputPath);
 
-    // Reemplazar en los args cualquier ruta detectada por su versión normalizada
+    // Replace every detected path in the args with its normalized version
     const pathMap = new Map();
     inputPaths.forEach((orig, i) => pathMap.set(orig, normalizedInputPaths[i]));
     if (outputPath) pathMap.set(outputPath, normalizedOutputPath);
 
     args = args.map(a => (pathMap.get(a) ? pathMap.get(a) : a));
 
-    // Asegurarse de que la carpeta de salida exista (si hay salida detectada)
+    // Make sure the output folder exists (when an output was detected)
     if (normalizedOutputPath) {
       await ensurePathExists(path.dirname(normalizedOutputPath));
     }
 
-    // 3. Ejecutar FFmpeg con rutas normalizadas
+    // 3. Run FFmpeg with normalized paths
     await runCommandWithProgress(commandType, args, (event) => {
       if (event.type === 'log') {
         console.log('[' + commandType + ' log]', event.raw);
       } else if (event.type === 'progress') {
         //console.log('[progress update]', event.data);
-        // event.data puede incluir: frame, fps, bitrate, total_size, out_time_ms, progress, etc.
+        // event.data may include: frame, fps, bitrate, total_size, out_time_ms, progress, etc.
         sendMessageToFrontend(commandType + '-progress', { folderID, info: event.data })
       }
     })

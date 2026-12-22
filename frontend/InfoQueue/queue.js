@@ -1,5 +1,5 @@
 async function fetchJobs() {
-    // 🔌 aquí iría tu llamada real al backend
+    // 🔌 your real backend call would go here
     // const res = await fetch('/api/getJobs');
     // return await res.json();
 

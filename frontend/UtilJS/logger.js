@@ -59,7 +59,7 @@ function enqueue(origin, args) {
   const line = `[${origin}] ${formatArgs(args)}`;
   buffer.push(line);
 
-  // Respaldo en memoria por si el comando falla: sigue viéndose en devtools.
+  // In-memory backup in case the command fails: it still shows up in devtools.
   if (!sinkAvailable) {
     console.warn('[logger sin destino]', line);
   }

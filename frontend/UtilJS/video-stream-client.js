@@ -50,7 +50,7 @@ export class VideoStreamClient {
   // STYLE INJECTION
   // ──────────────────────────────────────────────────────────────
   _initStyles() {
-    // Los estilos se importan de forma estática arriba (los empaqueta Vite).
+    // Styles are imported statically above (bundled by Vite).
   }
 
   // ──────────────────────────────────────────────────────────────

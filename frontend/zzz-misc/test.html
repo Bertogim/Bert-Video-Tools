@@ -107,14 +107,14 @@
 <body>
   <div class="vscode-parts-widget" id="partsWidget">
     <div class="parts-container" id="partsContainer">
-      <!-- Se inyectan partes aquí -->
+      <!-- Parts are injected here -->
     </div>
     <span class="label">texto</span>
   </div>
 
   <script>
     /**
-     * Añade una parte con barra de progreso y dropdown.
+     * Adds a part with progress bar and dropdown.
      * @param {string} text - Texto que se muestra dentro de la barra.
      * @param {number} percent - Porcentaje (0 a 100).
      * @param {Array<string>} options - Array de etiquetas para el select.
@@ -137,7 +137,7 @@
       // Texto dentro del fill si cabe
       fill.textContent = text;
 
-      // Texto superpuesto (para cuando el fill es pequeño)
+      // Overlay text (for when the fill is small)
       const overlayText = document.createElement('div');
       overlayText.className = 'progress-text';
       overlayText.textContent = text;
@@ -159,11 +159,11 @@
       container.appendChild(row);
     }
 
-    // Ejemplo: añadir muchas partes sin que el scroll crezca demasiado
+    // Example: add many parts without the scroll growing too much
     // (simula 15 partes)
     for (let i = 1; i <= 15; i++) {
       const pct = Math.floor(Math.random() * 101); // 0..100
-      addPart(`Parte ${i}`, pct, ['Acción', 'Revisar', 'Opcional']);
+      addPart(`Part ${i}`, pct, ['Action', 'Review', 'Optional']);
     }
   </script>
 </body>

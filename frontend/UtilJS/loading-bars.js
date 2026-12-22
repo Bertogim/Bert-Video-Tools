@@ -1,18 +1,18 @@
 /**
  * @module VscodePartsWidget
  * Widget de barras de progreso estilo VS Code dark, con dropdowns.
- * Encapsula su CSS para minimizar conflictos y permite añadir/actualizar partes dinámicamente.
+ * Encapsulates its CSS to minimize conflicts and allows adding/updating parts dynamically.
  */
 export class VscodePartsWidget {
     /**
      * Crea una instancia del widget y lo inserta dentro del elemento padre dado.
-     * @param {HTMLElement} parentElement - Contenedor donde se montará el widget.
-     * @throws {Error} Si no se pasa un elemento padre válido.
+     * @param {HTMLElement} parentElement - Container where the widget will be mounted.
+     * @throws {Error} When no valid parent element is passed.
      */
     constructor(parentElement) {
         if (!parentElement) throw new Error("Parent element requerido para VscodePartsWidget");
 
-        // Crear nodo raíz
+        // Create root node
         this.root = document.createElement("div");
         this.root.className = "vscode-parts-widget";
         this.root.innerHTML = `
@@ -22,7 +22,7 @@ export class VscodePartsWidget {
         parentElement.appendChild(this.root);
         this.partsContainer = this.root.querySelector(".parts-container");
 
-        // Inyectar estilos encapsulados (sin animación de transición)
+        // Inject encapsulated styles (no transition animation)
         const style = document.createElement("style");
         style.textContent = `
             .vscode-parts-widget {
@@ -152,7 +152,7 @@ export class VscodePartsWidget {
         this.onCompleteCallback = null;
 
         /**
-         * Para evitar múltiples llamadas cuando ya está completado.
+         * To avoid multiple calls once it is already completed.
          * @type {Set<number>}
          */
         this.completedParts = new Set();
@@ -167,7 +167,7 @@ export class VscodePartsWidget {
     }
 
     /**
-     * Añade una nueva parte al widget.
+     * Adds a new part to the widget.
      * @param {string} text - Texto descriptivo de la parte.
      * @param {number} percent - Progreso de 0 a 100.
      * @param {Array<string>} options - Opciones para el dropdown (select).
@@ -236,7 +236,7 @@ export class VscodePartsWidget {
         if (typeof percent === "number") {
             part.fill.style.width = Math.max(0, Math.min(100, percent)) + "%";
 
-            // Sólo disparar onComplete si no se ha disparado antes para esta parte
+            // Only fire onComplete if it has not fired yet for this part
             if (percent >= 100 && !this.completedParts.has(index)) {
                 this.completedParts.add(index);
                 if (this.onCompleteCallback) {
@@ -259,11 +259,11 @@ import { VscodePartsWidget } from './loading-bars.js';
 
 const container = document.getElementById('miZona');
 const widget = new VscodePartsWidget(container);
-const id = widget.addPart("Descargando módulo", 30, ["Pausar", "Cancelar"]);
+const id = widget.addPart("Downloading module", 30, ["Pause", "Cancel"]);
 
 widget.updatePart(id, 60, "Mitad completado");
 
 widget.onComplete((index, selectedOption, text) => {
-  console.log(`La parte ${index} llegó al 100%. Opción seleccionada: ${selectedOption}, texto: ${text}`);
+  console.log(`Part ${index} reached 100%. Selected option: ${selectedOption}, text: ${text}`);
 });
 */

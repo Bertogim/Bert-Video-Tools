@@ -242,7 +242,7 @@
         }
 
 
-        // Función para obtener la duración del video comprimido
+        // Get the duration of the compressed video
         async function getVideoDuration(videoBlob) {
             return new Promise((resolve) => {
                 const videoElement = document.createElement('video');
@@ -296,7 +296,7 @@
                 fileName = outputFileName
                 IsPreview = false
             }
-            const fileExtension = fileName.split('.').pop().toLowerCase(); // Extraer la extensión y convertirla a minúsculas
+            const fileExtension = fileName.split('.').pop().toLowerCase(); // Extract the extension and lowercase it
 
             // Leer el video comprimido
             let videoBlob
@@ -306,8 +306,8 @@
                 videoBlob = data//new Blob([data.buffer], { type: 'video/mp4' });
             }
 
-            // Obtener el tipo MIME basado en la extensión del archivo
-            const mimeType = mimeTypes[fileExtension] || 'application/octet-stream'; // Usar un tipo genérico si la extensión no está en la lista
+            // Get the MIME type from the file extension
+            const mimeType = mimeTypes[fileExtension] || 'application/octet-stream'; // Generic type when the extension is not in the list
 
             // Crear el Blob con el tipo MIME correcto
             const fileBlob = data//new Blob([data.buffer], { type: mimeType });
@@ -390,18 +390,18 @@
             //downloadButton.style.display = 'block';
 
             // Actualizar el contenedor de salida
-            const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Tamaño en MB
+            const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Size in MB
             videoDiv.querySelector('#sizeOutput').textContent = 'Size: ' + sizeOutput + ' MB';
             videoDiv.querySelector('#sizeOutput').setAttribute("es-translation", 'Tamaño: ' + sizeOutput + ' MB');
             try {
-                const durationOutput = await getVideoDuration(videoBlob); // Obtener duración
+                const durationOutput = await getVideoDuration(videoBlob); // Get duration
                 if (videoDiv.querySelector('#durationOutput')) {
                     videoDiv.querySelector('#durationOutput').textContent = 'Duration: ' + Math.floor(durationOutput) + ' s';
                     videoDiv.querySelector('#durationOutput').setAttribute("es-translation", 'Duración: ' + Math.floor(durationOutput) + ' s');
                 }
             } catch (error1) {
-                console.warn("Error al obtener la duración del video:", error1);
-                // Puedes manejar el error aquí, por ejemplo, mostrar un mensaje al usuario o establecer un valor predeterminado.
+                console.warn("Failed to get the video duration:", error1);
+                // The error can be handled here, e.g. showing a message to the user or setting a default value.
                 if (videoDiv.querySelector('#durationOutput')) {
                     videoDiv.querySelector('#durationOutput').textContent = 'Duration: Unknown';
                     videoDiv.querySelector('#durationOutput').setAttribute("es-translation", 'Duración: Desconocida');

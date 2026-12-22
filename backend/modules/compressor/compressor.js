@@ -21,7 +21,7 @@ const storage = new SimpleStorage('video-tools-config.json');
 const isWin = process.platform === 'win32';
 const nullDevice = isWin ? 'NUL' : '/dev/null';
 
-// Función auxiliar para parsear tiempo flexible a segundos
+// Helper to parse flexible time formats into seconds
 function parseTimeToSeconds(timeStr) {
   const parts = timeStr.split(':').map(Number);
 
@@ -38,7 +38,7 @@ function parseTimeToSeconds(timeStr) {
     if (s >= 60) return null;
     return m * 60 + s;
   } else if (parts.length === 1) {
-    // Solo segundos
+    // Seconds only
     return parts[0];
   }
 
@@ -54,7 +54,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
   const OutputFolder = /*ensurePathExists(*/path.join(outputBaseDir, OutputFolderNum.toString())/*)*/;
   storage.set('OutputFolderNum', OutputFolderNum + 1)
 
-  // Función para formatear tiempo (HH:MM:SS)
+  // Format time as HH:MM:SS
   const formatTime = (seconds) => {
     const h = Math.floor(seconds / 3600);
     const m = Math.floor((seconds % 3600) / 60);
@@ -63,41 +63,41 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
   };
 
 
-  // Función mejorada para calcular bitrate de audio
+  // Improved audio bitrate calculation
   function calculateAudioBitrate(totalBitrateKbps, isPriority, isStereo) {
-    // Calcular bitrate base basado en prioridad y bitrate total
+    // Base bitrate from priority and total bitrate
     let baseBitrate;
 
     if (isPriority) {
-      // Prioridad audio: 20-40% del bitrate total
+      // Audio priority: 20-40% of the total bitrate
       baseBitrate = Math.min(192, Math.max(16, totalBitrateKbps * 0.24));
     } else {
-      // Prioridad video: 5-15% del bitrate total
+      // Video priority: 5-15% of the total bitrate
       const basePercentage = totalBitrateKbps / 1000;
       baseBitrate = Math.min(128, Math.max(8, totalBitrateKbps * basePercentage));
     }
 
-    // Ajustar para estéreo (incremento del 40-60% en lugar del 100%)
+    // Adjust for stereo (40-60% increase instead of 100%)
     if (isStereo) {
       baseBitrate *= 1.3;
     }
 
-    // Asegurar mínimos y máximos razonables
+    // Clamp to reasonable min/max values
     return Math.floor(Math.min(192, Math.max(6, baseBitrate)));
   }
 
 
 
-  // Obtener nombre base del archivo (sin extensión)
+  // Base file name (without extension)
   const baseName = path.basename(videoInfo.path, path.extname(videoInfo.path));
 
-  // Cálculos iniciales
+  // Initial calculations
   let durationSec = videoInfo.duration;
 
-  // Corte (Opcional)
+  // Trim (optional)
   let cutStart = 0;
   let cutEnd = durationSec;
-  // Si el usuario pasa un rango en formato HH:MM:SS-HH:MM:SS
+  // When the user passes a range in HH:MM:SS-HH:MM:SS format
   if (userSettings.cutRange) {
     const [startStr, endStr] = userSettings.cutRange.split('-');
     cutStart = parseTimeToSeconds(startStr);
@@ -106,17 +106,17 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     if (cutStart >= 0 && cutEnd > cutStart && cutEnd <= videoInfo.duration) {
       durationSec = cutEnd - cutStart;
     } else {
-      // si el rango es inválido, lo ignoramos
+      // ignore invalid ranges
       cutStart = 0;
       cutEnd = videoInfo.duration;
     }
   }
 
-  // Seguimos con los calculos iniciales
+  // Continue with the initial calculations
   const targetBytes = userSettings.objectiveMB * 1024 * 1024;
   const totalBitrateKbps = (targetBytes * 8) / durationSec / 1000;
 
-  // Calcular audio
+  // Audio calculation
   const audioBitrate = calculateAudioBitrate(
     totalBitrateKbps,
     userSettings.audioIsPriority,
@@ -124,10 +124,10 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
   );
   const audioChannels = userSettings.audioIsStereo ? 2 : 1;
 
-  // Bitrate de video
+  // Video bitrate
   const videoBitrate = Math.floor(Math.max(10, totalBitrateKbps - audioBitrate) * 0.95);
 
-  // Resolución automática
+  // Automatic resolution
   let targetHeight = userSettings.resolution;
   if (!targetHeight) {
     const resolutionFactors = [
@@ -144,11 +144,11 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     targetHeight = factor ? Math.min(factor.height, videoInfo.height) : 360;
   }
 
-  // Calcular ancho manteniendo aspect ratio
+  // Compute width keeping the aspect ratio
   const aspectRatio = videoInfo.width / videoInfo.height;
   const targetWidth = Math.round(targetHeight * aspectRatio);
 
-  // Configuración de rendimiento
+  // Performance settings
   const availableThreads = os.cpus().length;
   let processingSpeed = userSettings.processingSpeed ||
     Math.max(1, Math.min(4, Math.floor(videoBitrate / 100)));
@@ -157,7 +157,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
 
 
 
-  // Determinar formato de salida y codecs
+  // Determine output format and codecs
   let outputFormat = userSettings.outputFormat;
 
   if (!outputFormat) {
@@ -211,7 +211,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     fileExtension = 'mkv';
   }
 
-  // Aplicar ajuste de doble pase según preferencia del usuario
+  // Apply two-pass adjustment based on user preference
   const doublePassSetting = userSettings.doublePass || 'auto';
   let twoPasses;
   if (doublePassSetting === 'disabled') {
@@ -222,26 +222,26 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     twoPasses = formatSupportsTwoPass;
   }
 
-  // Segmentación del video (30 minutos)
+  // Video segmentation (30 minutes)
   let segmentDuration = 99999999999//1800; //Too complicated for now, and not really needed with the speed of modern codecs and hardware. Maybe add it later as an option.
 
-  // Reemplazar la lógica de segmentación en generateCompressionFFmpegCommands
+  // Replace the segmentation logic in generateCompressionFFmpegCommands
   let shouldSegment = false;
 
-  // Si es WebM, no segmentar (una sola pasada completa)
+  // For WebM, do not segment (single full pass)
   if (outputFormat.includes('webm')) {
     shouldSegment = false;
   }
 
-  // Calcular número de segmentos
+  // Compute the number of segments
   const numSegments = shouldSegment ? Math.ceil(durationSec / segmentDuration) : 1;
 
   const generatePreviewCommand = () => {
-    // Duración real del recorte (o del vídeo completo si no hay cutRange)
+    // Actual trim duration (or full video duration when there is no cutRange)
     const effectiveDuration = durationSec;
     const effectiveStart = cutStart;
 
-    // Tiempo de inicio del preview (dentro del rango recortado o total)
+    // Preview start time (inside the trimmed range or the full video)
     const startPreviewTime = userSettings.PreviewStartTime
       ? Math.min(Math.max(userSettings.PreviewStartTime, 0), effectiveDuration - 10) // clamp
       : Math.max(0, Math.random() * (effectiveDuration - 10));
@@ -266,7 +266,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
       secondPassCommand += `-pass 2 -passlogfile "${path.join(OutputFolder, 'passlog')}" `
     }
     secondPassCommand += `-vf "scale=-2:${targetHeight}" -threads ${availableThreads} `
-    // Parámetros específicos por codec
+    // Codec-specific parameters
     if (videoCodec === 'libvpx-vp9') {
       secondPassCommand += `-row-mt 1 -quality ${processingSpeed === 1 ? "best" : "good"} -cpu-used ${processingSpeed} -tile-columns ${processingSpeed} `;
 
@@ -293,15 +293,15 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     return secondPassCommand;
   }
 
-  // Generar comandos
+  // Command generation
   const commands = [];
 
-  // Comando de primera pasada (global)
+  // First-pass command (global)
   let firstPassCommand = `ffmpeg -y -hwaccel auto -ss ${formatTime(cutStart)} -t ${durationSec} -i "${videoInfo.path}" -c:v ${videoCodec} ` +
     `-b:v ${videoBitrate}k -pass 1 -passlogfile "${path.join(OutputFolder, 'passlog')}" -an ` +
     `-vf "scale=-2:${targetHeight}" -threads ${availableThreads} `;
 
-  // Parámetros específicos por codec
+  // Codec-specific parameters
   if (videoCodec === 'libvpx-vp9') {
     firstPassCommand += `-row-mt 1 -quality ${processingSpeed === 1 ? "best" : "good"} -cpu-used ${processingSpeed} -tile-columns ${processingSpeed} `;
   } else if (videoCodec === 'libaom-av1') {
@@ -310,7 +310,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
 
   firstPassCommand += `-f ${fileExtension} ${nullDevice}`;
 
-  // En la sección de generación de comandos, modificar:
+  // In the command generation section, modify:
   if (twoPasses == true && shouldSegment) {
     commands.push({
       type: 'first-pass',
@@ -318,25 +318,25 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     });
   }
 
-  // Generar nombres de archivo dinámicos
+  // Generate dynamic file names
   const baseOutputName = `${baseName}_compressed`;
   const segmentFiles = [];
 
   let finalOutput = '';
 
-  // Generar comandos de segunda pasada (modificado)
+  // Generate second-pass commands (modified)
   for (let i = 0; i < numSegments; i++) {
     const startTime = i * segmentDuration;
     const segmentDurationActual = Math.min(segmentDuration, durationSec - startTime);
     const segmentNum = i + 1;
     let outputFile = '';
 
-    // Para WebM sin segmentación, usar archivo final directamente
+    // For WebM without segmentation, use the final file directly
     if (numSegments > 1) {
       outputFile = path.join(OutputFolder, `${baseOutputName}_part${segmentNum}.${fileExtension}`);
     } else {
       outputFile = path.join(OutputFolder, `${baseOutputName}.${fileExtension}`);
-      finalOutput = outputFile; // Asignar como salida final
+      finalOutput = outputFile; // Use as the final output
     }
 
     segmentFiles.push(outputFile);
@@ -352,7 +352,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     });
   }
 
-  // Solo agregar comando de unión si hay segmentación
+  // Only add the concat command when segmentation is used
   if (shouldSegment && numSegments > 1) {
     finalOutput = path.join(OutputFolder, `${baseOutputName}_FINAL.${fileExtension}`);
 
@@ -363,18 +363,18 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
         command: `mkvmerge -o "${finalOutput}" ${mergeFiles}`
       });
     } else {
-      // Para MP4: usar concat demuxer
+      // For MP4: use the concat demuxer
       const listFile = path.join(outputBaseDir, 'filelist.txt');
       const fileListContent = segmentFiles.map(f => `file '${f}'`).join('\n');
 
-      // Crear archivo de lista
+      // Create the list file
       commands.push({
         type: 'create-list',
         command: `echo ${fileListContent.replace(/\n/g, '\\n')} > "${listFile}"`,
         content: fileListContent
       });
 
-      // Concatenar archivos
+      // Concatenate files
       commands.push({
         type: 'merge',
         command: `ffmpeg -f concat -safe 0 -i "${listFile}" -c copy "${finalOutput}"`

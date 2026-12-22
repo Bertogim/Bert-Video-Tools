@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Instalador de Bert Video Tools para Linux.
+# Bert Video Tools installer for Linux.
 #
-#   ./install.sh           instala (node del sistema + deps + entrada de menu)
-#   ./install.sh --uninstall   desinstala
+#   ./install.sh           installs (system node + deps + menu entry)
+#   ./install.sh --uninstall   uninstalls
 #
-# Que hace la instalacion:
-#   1. Comprueba Node.js >= 18 (si falta, intenta instalarlo con el gestor del
-#      sistema: apt/dnf/pacman).
-#   2. npm install --omit=dev (solo dbus-next + pngjs).
-#   3. Wrapper en ~/.local/bin/bert-video-tools (acepta la ruta de un video
-#      como argumento, para "Abrir con").
-#   4. Entrada de menu en ~/.local/share/applications con el icono de la app.
+# What the installation does:
+#   1. Checks Node.js >= 18 (if missing, tries to install it with the system
+#      package manager: apt/dnf/pacman).
+#   2. npm install --omit=dev (only dbus-next + pngjs).
+#   3. Wrapper at ~/.local/bin/bert-video-tools (accepts a video path as an
+#      argument, for "Open with").
+#   4. Menu entry at ~/.local/share/applications with the app icon.
 set -euo pipefail
 
 APP_NAME="Bert Video Tools"
@@ -24,7 +24,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "${BIN_DIR}/${APP_ID}" "${DESKTOP_DIR}/${APP_ID}.desktop" \
         "${ICONS_DIR}/${APP_ID}.png"
   update-desktop-database "${DESKTOP_DIR}" 2>/dev/null || true
-  echo "Desinstalado. Los datos de la app (~/.local/share/bertogim-video-tools) no se tocan."
+  echo "Uninstalled. The app data (~/.local/share/bertogim-video-tools) is left untouched."
   exit 0
 fi
 
@@ -37,12 +37,12 @@ if command -v node >/dev/null 2>&1; then
     need_node=0
     echo "Node $(node --version) OK"
   else
-    echo "Node $(node --version) es demasiado viejo (se necesita >= 18)."
+    echo "Node $(node --version) is too old (>= 18 required)."
   fi
 fi
 
 if [[ "$need_node" == 1 ]]; then
-  echo "Instalando Node.js..."
+  echo "Installing Node.js..."
   if command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update && sudo apt-get install -y nodejs npm
   elif command -v dnf >/dev/null 2>&1; then
@@ -50,15 +50,15 @@ if [[ "$need_node" == 1 ]]; then
   elif command -v pacman >/dev/null 2>&1; then
     sudo pacman -S --noconfirm nodejs npm
   else
-    echo "No se encontro un gestor de paquetes conocido. Instala Node.js >= 18 a mano:"
-    echo "  https://nodejs.org   (o usa nvm)"
+    echo "No known package manager found. Install Node.js >= 18 manually:"
+    echo "  https://nodejs.org   (or use nvm)"
     exit 1
   fi
 fi
 
-# ---------- 2. Dependencias ----------
+# ---------- 2. Dependencies ----------
 
-echo "Instalando dependencias (dbus-next + pngjs)..."
+echo "Installing dependencies (dbus-next + pngjs)..."
 ( cd "$APP_DIR" && npm install --omit=dev --no-fund --no-audit )
 
 # ---------- 3. Wrapper ----------
@@ -66,12 +66,12 @@ echo "Instalando dependencias (dbus-next + pngjs)..."
 mkdir -p "$BIN_DIR"
 cat > "${BIN_DIR}/${APP_ID}" <<EOF
 #!/usr/bin/env bash
-# Bert Video Tools: acepta la ruta de un video como argumento (Abrir con).
+# Bert Video Tools: accepts a video path as an argument (Open with).
 exec node "${APP_DIR}/server.js" "\$@"
 EOF
 chmod +x "${BIN_DIR}/${APP_ID}"
 
-# ---------- 4. Entrada de menu ----------
+# ---------- 4. Menu entry ----------
 
 mkdir -p "$DESKTOP_DIR" "$ICONS_DIR"
 if [[ -f "${APP_DIR}/assets/icon.png" ]]; then
@@ -81,7 +81,7 @@ cat > "${DESKTOP_DIR}/${APP_ID}.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=${APP_NAME}
-Comment=Compresion, colas y reproductor de video
+Comment=Video compression, queues and player
 Exec=${BIN_DIR}/${APP_ID} %f
 Icon=${APP_ID}
 Terminal=false
@@ -90,7 +90,7 @@ StartupWMClass=${APP_ID}
 EOF
 update-desktop-database "${DESKTOP_DIR}" 2>/dev/null || true
 
-echo "Instalado:"
-echo "  - Comando: ${BIN_DIR}/${APP_ID}   (tambien en el menu de aplicaciones)"
-echo "  - Ejecutalo sin argumentos (tray + navegador) o con la ruta de un video."
-echo "  - Para desinstalar: ${APP_DIR}/install.sh --uninstall"
+echo "Installed:"
+echo "  - Command: ${BIN_DIR}/${APP_ID}   (also in the applications menu)"
+echo "  - Run it with no arguments (tray + browser) or with a video path."
+echo "  - To uninstall: ${APP_DIR}/install.sh --uninstall"

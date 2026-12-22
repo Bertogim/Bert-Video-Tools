@@ -1,7 +1,7 @@
 import { VideoStreamClient } from '../UtilJS/video-stream-client.js';
 import { createVideoFilePicker } from '../UtilJS/video-file-picker.js';
 
-// Función auxiliar para parsear tiempo flexible a segundos
+// Helper to parse flexible time formats into seconds
 function parseTimeToSeconds(timeStr) {
     const parts = timeStr.split(':').map(Number);
 
@@ -27,7 +27,7 @@ function parseTimeToSeconds(timeStr) {
 
 // Validador de rangos (ej: "00:05:00-00:07:30" o "5:00-6:00")
 function validateCutRange(input) {
-    if (!input.trim()) return true; // vacío = válido
+    if (!input.trim()) return true; // empty = valid
 
     const [startStr, endStr] = input.split('-');
     if (!startStr || !endStr) return false;
@@ -67,7 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
 let videoInfo = null;
 let currentResult = null;
 let publicUserSettings = null;
-// Función para obtener el valor seleccionado
+// Get the selected value
 function getSelectedFormatValue() {
     return document.getElementById('formatValue').getAttribute('value') || null;
 }
@@ -97,7 +97,7 @@ async function updateSettings() {
         const bitrateRec = document.getElementById('bitrateRecomendation');
         const resolutionRec = document.getElementById('resolutionRecomendation');
 
-        // Calcular valores dinámicos (simulado)
+        // Compute dynamic values (simulated)
 
         const userSettings = {
             objectiveMB: objectiveMB,
@@ -223,7 +223,7 @@ function getTranslatedMessage(key) {
 }
 async function tryAddVideoWithRetries(file, videoPart, title, separator, attempt = 1) {
     try {
-        // Comprobar si el video es válido usando ffprobe (local y muy rápido)
+        // Check the video is valid using ffprobe (local and very fast)
         const info = await window.backendBridge.getVideoInfo(file);
         const isValid = info && info.duration > 0 && info.size > 0;
 
@@ -231,7 +231,7 @@ async function tryAddVideoWithRetries(file, videoPart, title, separator, attempt
 
         const videoFile = await window.backendBridge.localPathToUrl(file);
 
-        // Video válido: añadirlo
+        // Valid video: add it
         addVideo(videoFile, file, videoPart, title, separator);
 
     } catch (e) {
@@ -272,11 +272,11 @@ document.getElementById('previewButton').addEventListener('click', async () => {
         let finished = false;
         let lastPercent = 0;
 
-        // 1. Crear una función listener separada
+        // 1. Create a separate listener function
         function handleFFmpegProgress(data) {
             if (data.folderID === ID && finished === false) {
                 console.log('[Progreso FFmpeg]', data);
-                const TotalSeconds = 10; // asegúrate de convertir a número
+                const TotalSeconds = 10; // make sure it is converted to a number
 
                 const ElapsedSeconds = timeStringToSeconds(data.info.out_time); //"00:00:09.966667"
 
@@ -291,7 +291,7 @@ document.getElementById('previewButton').addEventListener('click', async () => {
                     lastPercent = percent;
                     const formattedPercent = percent.toFixed(1); // Ej: "47.5"
 
-                    // Aquí puedes actualizar UI, barra de progreso, etc.
+                    // UI, progress bar, etc. can be updated here
                     loadingWidget.updatePart(previewPart, percent, getTranslatedMessage("speed") + data.info.speed + " / " + formattedPercent + "%");
                 }
             }
@@ -346,7 +346,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
         let finished = false;
         let lastPercent = 0;
 
-        // 1. Crear una función listener separada
+        // 1. Create a separate listener function
         function handleFFmpegProgress(data) {
             if (data.folderID === ID && finished === false) {
                 console.log('[Progreso FFmpeg]', data);
@@ -363,7 +363,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
                     return;
                 }
 
-                const TotalSeconds = 10; // asegúrate de convertir a número
+                const TotalSeconds = 10; // make sure it is converted to a number
 
                 const ElapsedSeconds = timeStringToSeconds(data.info.out_time); //"00:00:09.966667"
 
@@ -378,7 +378,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
                     lastPercent = percent;
                     const formattedPercent = percent.toFixed(1); // Ej: "47.5"
 
-                    // Aquí puedes actualizar UI, barra de progreso, etc.
+                    // UI, progress bar, etc. can be updated here
                     loadingWidget.updatePart(previewPart, percent, getTranslatedMessage("speed") + data.info.speed + " / " + formattedPercent + "%");
                 }
             }
@@ -565,7 +565,7 @@ async function addVideo(videoURL, originalPath, videoPart, title, separator) {
     // Agregar el div al contenedor de salida
     document.getElementById('output-container').appendChild(videoDiv);
 
-    // Actualizar el elemento de video y botón de descarga
+    // Update the video element and the download button
     const outputVideo = videoDiv.querySelector('#outputVideo');
     outputVideo.style.display = 'block';
     const outputVideoClient = new VideoStreamClient(outputVideo);
@@ -627,7 +627,7 @@ async function previewAllFormats(videoInfo) {
     let firstVideoAdded = false;
 
     const outputContainer = document.getElementById('output-container');
-    outputContainer.innerHTML = ""; // Limpiar antes de añadir nuevos videos
+    outputContainer.innerHTML = ""; // Clear before adding new videos
 
     await updateSettings();
 
@@ -697,7 +697,7 @@ async function previewAllFormats(videoInfo) {
                 separator = false;
             }
 
-            // Añadir video usando tu función con reintentos
+            // Add the video using the retrying helper
             const added = await tryAddVideoWithRetries(result.previewCommand.outputFile, 1, formats[i].name, separator);
 
             if (added && !firstVideoAdded) {
@@ -721,7 +721,7 @@ async function previewAllFormats(videoInfo) {
 }
 
 
-// Evento para el botón de "PREVIEW ALL FORMATS"
+// Event for the "PREVIEW ALL FORMATS" button
 document.getElementById('previewAll').addEventListener('click', async () => {
     if (!videoInfo) {
         alert(getTranslatedMessage("videoInputMissing"));

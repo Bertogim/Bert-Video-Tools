@@ -81,14 +81,14 @@ async function getVideoInfo(videoPath) {
         const videoStream = info.streams.find(s => s.codec_type === 'video');
         const audioStream = info.streams.find(s => s.codec_type === 'audio');
 
-        // Manejar diferentes formatos de duración
+        // Handle different duration formats
         let duration = 0;
         if (info.format.duration) {
           duration = parseFloat(info.format.duration);
         } else if (videoStream?.duration) {
           duration = parseFloat(videoStream.duration);
         } else if (videoStream?.tags?.DURATION) {
-          // Manejar formato HH:MM:SS.mmm
+          // Handle HH:MM:SS.mmm format
           const timeParts = videoStream.tags.DURATION.split(':');
           if (timeParts.length === 3) {
             duration = parseFloat(timeParts[0]) * 3600 +
@@ -97,7 +97,7 @@ async function getVideoInfo(videoPath) {
           }
         }
 
-        // Manejar tamaño del archivo
+        // Handle file size
         let size = 0;
         if (info.format.size) {
           size = parseInt(info.format.size);
@@ -105,7 +105,7 @@ async function getVideoInfo(videoPath) {
           size = parseInt(info.format.tags.FILESIZE);
         }
 
-        // Calcular bitrate si no está disponible
+        // Compute bitrate when it is not available
         let bitrate = 0;
         if (info.format.bit_rate) {
           bitrate = parseInt(info.format.bit_rate);
@@ -113,7 +113,7 @@ async function getVideoInfo(videoPath) {
           bitrate = Math.round((size * 8) / duration);
         }
 
-        // Obtener FPS de manera más robusta
+        // Detect FPS in a more robust way
         let fps = 0;
         if (videoStream?.r_frame_rate) {
           try {
@@ -143,7 +143,7 @@ async function getVideoInfo(videoPath) {
           format: info.format.format_name || ''
         };
 
-        // Validación de datos críticos
+        // Validate critical data
         if (size <= 0) {
           console.error('Essential video info missing:', {
             duration,
@@ -151,7 +151,7 @@ async function getVideoInfo(videoPath) {
             format: info.format,
             streams: info.streams
           });
-          reject('Información esencial del video no disponible');
+          reject('Essential video information not available');
           return;
         }
 

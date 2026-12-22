@@ -11,7 +11,7 @@ function updateProgress() {
     //    if (type == 'fferr') {
     //        const regex = /frame=\s*(\d+)/;
     //        const match = message.match(regex);
-    //        processedFrames = Number(match[1]); // El número del frame capturado
+    //        processedFrames = Number(match[1]); // The captured frame number
     //    }
     //});
 
@@ -77,13 +77,13 @@ async function compressPressed(Preview) {
         }
     };
 
-    // Función para obtener el idioma actual
+    // Get the current language
     function getCurrentLanguage() {
-        // Si el idioma no está en localStorage, establecemos uno por defecto (inglés)
+        // When the language is not in localStorage, default to English
         return localStorage.getItem('selectedLanguage');
     }
 
-    // Función para obtener el mensaje traducido
+    // Get the translated message
     function getTranslatedMessage(key) {
         const language = getCurrentLanguage(); // Obtener el idioma actual
         return messages[key][language];        // Retornar el mensaje traducido
@@ -107,7 +107,7 @@ async function compressPressed(Preview) {
 
 
 
-    // Si no se obtuvo la duración automáticamente, la tomamos del campo manual
+    // When the duration was not detected automatically, take it from the manual field
     if (!durationObtained) {
         videoDuration = parseManualDuration(manualDurationStr) - 1;
     }
@@ -200,7 +200,7 @@ async function compressPressed(Preview) {
         // Agregar el div al contenedor de salida
         document.getElementById('output-container').appendChild(videoDiv);
 
-        // Actualizar el elemento de video y botón de descarga
+        // Update the video element and the download button
         const outputVideo = videoDiv.querySelector('#outputVideo');
         outputVideo.src = videoURL;
         outputVideo.style.display = 'block';
@@ -215,11 +215,11 @@ async function compressPressed(Preview) {
         downloadButton.style.display = 'block';
 
         // Actualizar el contenedor de salida
-        const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Tamaño en MB
+        const sizeOutput = Math.floor(videoBlob.size / 1000000 * 100) / 100; // Size in MB
         videoDiv.querySelector('#sizeOutput').textContent = 'Size: ' + sizeOutput + ' MB';
         videoDiv.querySelector('#sizeOutput').setAttribute("es-translation", 'Tamaño: ' + sizeOutput + ' MB');
 
-        const durationOutput = await getVideoDuration(videoBlob); // Obtener duración
+        const durationOutput = await getVideoDuration(videoBlob); // Get duration
         videoDiv.querySelector('#durationOutput').textContent = 'Duration: ' + Math.floor(durationOutput) + ' s';
         videoDiv.querySelector('#durationOutput').setAttribute("es-translation", 'Duración: ' + Math.floor(durationOutput) + ' s');
     }
@@ -256,7 +256,7 @@ async function compressPressed(Preview) {
             '-b:v', `${bitrateKbps}k`,
             ...presetArg,
             '/output/output.mp4'
-        ].filter(Boolean); // Filtra valores falsy para evitar argumentos vacíos
+        ].filter(Boolean); // Filter out falsy values to avoid empty arguments
 
         console.log('Started FFmpeg with args:', args); // Imprime los argumentos finales
 
@@ -278,7 +278,7 @@ async function compressPressed(Preview) {
                 addVideo(data);
             } else {
                 // Procesar el video en partes
-                const partDuration = videoDuration / videoParts; // Duración de cada parte
+                const partDuration = videoDuration / videoParts; // Duration of each part
                 const promises = [];
 
                 for (let i = 0; i < videoParts; i++) {
@@ -338,7 +338,7 @@ document.getElementById('previewButton').addEventListener('click', async () => {
     previewing = true
 });
 
-// Función para obtener la duración del video comprimido
+// Get the duration of the compressed video
 async function getVideoDuration(videoBlob) {
     return new Promise((resolve) => {
         const videoElement = document.createElement('video');

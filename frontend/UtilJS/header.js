@@ -42,7 +42,7 @@ export function initHeader() {
 
         document.body.prepend(header);
 
-        // Añadir la clase 'selected' al enlace actual
+        // Add the 'selected' class to the current link
         const currentPage = window.location.pathname;
         document.querySelectorAll('nav a, .mobile-menu a').forEach(link => {
             if (link.getAttribute('href') === currentPage) {
@@ -67,28 +67,28 @@ export function initHeader() {
             });
         });
 
-        // Selecciona todos los submenús
+        // Select all submenus
         const subDropdowns = document.querySelectorAll('.dropdown-menu .dropdown');
 
         subDropdowns.forEach(subDropdown => {
             const subDropdownMenu = subDropdown.querySelector('.dropdown-menu');
 
-            // Agrega evento mouseenter a los submenús
+            // Attach mouseenter events to the submenus
             subDropdown.addEventListener('mouseenter', function () {
                 subDropdownMenu.classList.add('show');
 
-                // Comprobar si el submenú se sale de la pantalla
+                // Check whether the submenu goes off-screen
                 const rect = subDropdownMenu.getBoundingClientRect();
                 if (rect.right > window.innerWidth) {
                     subDropdownMenu.style.left = 'auto'; // Anula la propiedad 'left'
-                    subDropdownMenu.style.right = '100%'; // Cambia a la izquierda del menú principal
+                    subDropdownMenu.style.right = '100%'; // Switch to the left of the main menu
                 } else {
-                    subDropdownMenu.style.left = '100%'; // Mantiene la posición a la derecha
-                    subDropdownMenu.style.right = 'auto'; // Asegúrate de que 'right' esté desactivado
+                    subDropdownMenu.style.left = '100%'; // Keep the position on the right
+                    subDropdownMenu.style.right = 'auto'; // Make sure 'right' is disabled
                 }
             });
 
-            // Agrega evento mouseleave a los submenús
+            // Attach mouseleave events to the submenus
             subDropdown.addEventListener('mouseleave', function () {
                 subDropdownMenu.classList.remove('show');
             });

@@ -1,113 +1,163 @@
 # Bert Video Tools
 
-Suite de herramientas de vídeo (descargar, comprimir, info, marca de agua, cola)
-100% standalone en **Node.js puro**: sin Tauri, sin Vite, sin paso de
-compilación del frontend y sin Python.
+A desktop suite for working with videos: compress them to take up less space
+without losing quality, watch them instantly, and manage everything from a
+single window (which also lives in your system tray, like any real app).
 
-```
-node server.js
-```
+Nothing weird to install, no command line, nothing to configure: download,
+open, done.
 
-y listo: la app sirve su interfaz en `http://localhost:25000` (o el primer
-puerto libre entre 25000 y 25100), abre el navegador, y pone un icono en la
-bandeja del sistema.
+---
 
-## Características
+## Download
 
-- **Interfaz web local**: el servidor escucha solo en `127.0.0.1`; el
-  frontend se sirve plano (HTML/CSS/JS sin compilar) desde `frontend/`.
-- **Bandeja del sistema en Node puro**:
-  - Linux: `StatusNotifierItem` + menú `com.canonical.dbusmenu` sobre D-Bus
-    (`dbus-next`), icono enviado como `IconPixmap` (no necesita ficheros en
-    disco ni librerías del sistema más allá de D-Bus, que ya está en cualquier
-    escritorio).
-  - Windows: `NotifyIcon` de WinForms lanzado vía PowerShell incrustado.
-  - Clic en el icono = abrir la app; menú derecho = *Abrir* / *Salir*.
-  - Si la bandeja falla, la app sigue funcionando igualmente.
-- **Instancia única**: un segundo arranque no duplica el servidor; con
-  `--replace` cierra la instancia anterior y ocupa su puesto.
-- **Apertura de vídeo**:
-  - pasando la ruta como argumento: `node server.js /ruta/al/video.mkv`
-  - asociación "Abrir con" del sistema operativo
-  - arrastrando el archivo a la ventana
-  - `Ctrl+V` (pegar ruta/portapapeles)
+Go to the [Releases](https://github.com/Bertogim/Bert-Video-Tools/releases)
+page and grab the file from the latest version:
 
-## Requisitos
+| Your system | File | What to do with it |
+|---|---|---|
+| **Windows** | `BertVideoTools-windows-x64.zip` | Extract it wherever you like (Desktop, Documents...) and double-click `BertVideoTools.exe` |
+| **Linux** | `BertVideoTools-linux-x64.tar.gz` | Extract it and run `BertVideoTools` (double-click or `./BertVideoTools` in a terminal) |
 
-- Node.js 18 o superior (sin dependencias de compilación).
-- `ffmpeg`/`ffprobe`/`yt-dlp` en el PATH, o en la carpeta de datos de la app
-  (`~/.local/share/bertogim-video-tools/Video/tools` en Linux), donde se
-  descargan automáticamente si faltan.
-- Linux: cualquier escritorio con soporte de bandeja SNI (Cinnamon, KDE,
-  GNOME con extensión AppIndicator, XFCE...). Windows: PowerShell (viene de
-  serie).
+Each binary carries everything inside (it works even with nothing installed on
+the computer). On each release page you can check the **SHA-256** checksums to
+verify that the file you downloaded is the original one.
 
-## Uso
+> **Windows may show a blue warning ("Windows protected your PC")** the first
+> time you open it: that's because the program isn't signed by a company, not
+> because it's dangerous. Click *More info* → *Run anyway*.
 
-| Acción | Cómo |
-| --- | --- |
-| Arrancar | `node server.js` |
-| Reemplazar la instancia en marcha | `node server.js --replace` |
-| Abrir un vídeo directamente | `node server.js /ruta/video.mkv` |
-| Sin bandeja | `node server.js --no-tray` |
-| Cerrar la app | menú del tray → *Salir*, o botón de apagado en la web |
+---
 
-## Estructura
+## First launch
 
-```
-server.js               servidor HTTP + arranque (instancia única, tray, CLI)
-frontend/               interfaz servida tal cual (JS plano, sin build)
-backend/
-  api.js                API de comandos del frontend (descarga, compresión...)
-  events.js             eventos SSE
-  modules/
-    tray.js             bandeja del sistema (D-Bus SNI / PowerShell)
-    streamServer.js     servidor de streaming de vídeo (rango de bytes)
-    variables.js        rutas de datos, tools, salida...
-assets/                 icono de la app (PNG/ICO)
-```
+The first time you use something that needs external tools (ffmpeg, yt-dlp...),
+the app will show a **"Downloading dependencies"** screen and fetch them by
+itself. It only happens once; after that it starts right away.
 
-## API interna (referencia rápida)
+Everything the app stores lives in your user folder, not in the program folder:
 
-| Ruta | Método | Función |
-| --- | --- | --- |
-| `/api/info` | GET | versión, rutas y estado del servidor |
-| `/api/cmd` | POST | ejecuta un comando del backend |
-| `/api/events` | GET | stream de eventos (SSE) |
-| `/api/shutdown` | POST | cierra la app |
-| `/local/<ruta>` | GET | sirve un fichero local (streaming con rangos) |
+- **Windows:** `%APPDATA%\bertogim-video-tools\Video`
+- **Linux:** `~/.local/share/bertogim-video-tools/Video`
 
-## Notas técnicas
+That's where the downloaded tools, settings and queues live. If you delete the
+program folder or move it somewhere else, you lose nothing.
 
-- El frontend es JS plano: edita y recarga, no hay `npm run build` ni pasos de
-  sincronización.
-- La bandeja de Linux no depende de Python ni de AppIndicator: habla D-Bus
-  directamente con el `StatusNotifierWatcher` del escritorio y registra el menú
-  con la especificación `com.canonical.dbusmenu`.
-- El directorio de datos es `$HOME/.local/share/bertogim-video-tools/Video`
-  (Linux) o `%APPDATA%/bertogim-video-tools/Video` (Windows).
+---
 
-## Ejecutable único (SEA)
+## How to open a video
 
-`node build-sea.mjs` genera `dist/BertVideoTools`: un solo fichero con Node
-embebido, el frontend y el icono dentro (no necesita Node instalado). Requiere
-un Node 20+ para generar el blob (`--host /ruta/node` o `NODE_SEA=/ruta/node`)
-y `esbuild`+`postject` (los busca en `node_modules/` del proyecto o en las
-rutas del entorno `ESBUILD_BIN`/`POSTJECT_BIN`).
+There are four ways, all valid:
 
-- Linux: `node build-sea.mjs` → `dist/BertVideoTools`
-- Windows: `node build-sea.mjs --win /ruta/a/node.exe` (node.exe v20+ x64) →
-  `dist/BertVideoTools.exe`
+1. **Ctrl+V** — copy a video (or its path) anywhere and paste it into the app.
+   Yes, it's that simple.
+2. **Drag and drop** — drag the video onto the window.
+3. **File picker button** — the classic "choose file" button.
+4. **"Open with"** — right-click a video in Explorer/nautilus → Open with →
+   Bert Video Tools. (On Linux, after running `install.sh` the app shows up in
+   the applications menu and in the "Open with" dialog permanently.)
 
-ffmpeg/ffprobe/yt-dlp NO van dentro (engordarían el ejecutable con cientos de
-MB): la app los descarga a la carpeta de datos en el primer uso, igual que la
-versión normal. En un ejecutable de ~120 MB pesa casi todo el runtime de Node;
-tu código y assets embebidos son menos de 1 MB.
+If the app is already open, a second copy doesn't start: the running one picks
+up the video.
 
-### Releases
+---
 
-Los binarios no se suben a mano: al pushear un tag `v*` (p. ej. `v0.1.1`)
-GitHub Actions los compila en runners nativos de Ubuntu y Windows, les pasa un
-smoke test y crea el release con `github-actions[bot]` como autor, incluyendo
-las notas de la versión (de `CHANGELOG.md`), el commit exacto y los SHA-256 de
-cada fichero.
+## Features
+
+### 🗜️ Video compressor (available)
+
+The heart of the app. You tell it **how much you want the file to weigh** and
+it works out the best way to get there.
+
+- **Target size (MB):** type "50" and the video will come out at ~50 MB. The
+  app shows the computed configuration in real time: codec, video bitrate,
+  audio bitrate, channels, resolution and number of segments.
+- **Trim:** if you only care about a piece, type the range `HH:MM:SS-HH:MM:SS`
+  (for example `00:05:00-00:07:30`). Empty = whole video.
+- **Processing speed:** from "Max quality (slow)" to "Very fast". Lower speed =
+  better quality at the same size. For everyday use, "Balanced".
+- **Preview (10 s):** before spending half an hour, compress 10 seconds to see
+  how the quality will look. `previewAll` does the same with the whole video.
+- **Advanced options** (collapsible, for those who like to fine-tune):
+  - *Audio quality:* automatic, normal (mono), medium or high (stereo).
+  - *Resolution:* automatic or forced (4K 2160p, 1080p...).
+  - *Format:* the modern one compresses quite a bit better (honest warning
+    included: it may not play on old devices).
+  - *Double pass:* two analysis passes → better quality on complex scenes.
+    Takes twice as long.
+
+#### The queue
+
+You don't have to wait for one video to finish before sending the next: hit
+**compress** and the job goes into the **queue**, where you can:
+
+- **Pause** a job and **resume** it later.
+- **Cancel** whatever you're no longer interested in.
+- Watch each job's progress live.
+- **Move the processed videos** to a folder when they finish.
+
+Close the window without worry: the queue stays where it is and the app keeps
+running in the tray.
+
+### 📺 Player
+
+Watch the video **while it is being processed or downloaded**, without waiting
+for it to finish: streaming goes in chunks and starts almost instantly (with a
+small initial burst so you don't see the usual "loading..."). If the connection
+drops, it reconnects by itself without restarting the video.
+
+### 🔔 System tray
+
+When the app opens, a **tray icon** appears:
+
+- **Click** the icon → opens the app.
+- **Right-click** → menu with *Open* and *Quit*.
+
+Closing the window doesn't close the app (it stays in the tray finishing the
+queue); to close it for good, use the tray menu.
+
+### 🌍 Languages
+
+Spanish and English, switchable from the language selector in the header. If
+you don't pick anything, it starts in your browser's language.
+
+---
+
+## FAQ
+
+**Do I need ffmpeg or yt-dlp installed?**
+No. The app downloads them by itself the first time it needs them.
+
+**Can I keep the program folder on a USB drive and use it on several PCs?**
+On Windows yes: extract the ZIP onto the USB drive and run the `.exe`. Data
+(queues, downloaded tools) is stored on each PC, not on the USB drive.
+
+**Why does "Downloading dependencies" show up from time to time?**
+If a tool is missing or a new version exists, it downloads/updates on its own.
+You only wait the first time.
+
+**Where do the compressed videos end up?**
+In the same folder as the original (right next to it), and from the queue you
+can move them in bulk to another folder.
+
+**The tray icon got stuck as a "ghost".**
+That happens if the app was killed hard (power cut, force kill). Reopening the
+app cleans up the orphan icons.
+
+**How do I uninstall?**
+Delete the program folder and, if you want everything clean, the data folder
+mentioned above too. On Linux: `./install.sh --uninstall`.
+
+---
+
+## Problems
+
+If something breaks, please open an
+[issue](https://github.com/Bertogim/Bert-Video-Tools/issues) describing what
+you did and what happened (and if an error shows on screen, copy it). It will
+be looked at.
+
+---
+
+*Curious about how it works inside? There's developer documentation in
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).*
