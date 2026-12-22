@@ -328,43 +328,48 @@ async function handleRequest(req, res) {
 
   // Backpressure: pause/resume the Node.js readable stream only.
   // SIGSTOP/SIGCONT caused noisy oscillation logs and burst behaviour.
-  activeChild.stdout.on('data', (chunk) => {
+  // Ojo: cleanup() puede poner activeChild = null mientras quedan eventos
+  // 'data' en cola -> usar el proceso capturado en local, nunca activeChild.
+  const proc = activeChild;
+  proc.stdout.on('data', (chunk) => {
+    if (activeChild !== proc) return; // ya se hizo cleanup
     const writeOk = res.write(chunk);
-    if (!writeOk) {
-      activeChild.stdout.pause();
+    if (!writeOk && proc.stdout) {
+      proc.stdout.pause();
     }
   });
 
   res.on('drain', () => {
-    if (activeChild) activeChild.stdout.resume();
+    if (activeChild === proc && proc.stdout) proc.stdout.resume();
   });
 
   // End HTTP response cleanly if FFmpeg process exits
   const onProcessExit = (code) => {
-    if (session.currentProcess === activeChild) {
+    if (session.currentProcess === proc) {
       session.currentProcess = null;
     }
-    session.activeProcesses.delete(activeChild);
+    session.activeProcesses.delete(proc);
     console.log(`[StreamServer] FFmpeg process exited with code ${code} for stream ${streamId}`);
     res.end();
   };
-  activeChild.on('exit', onProcessExit);
+  proc.on('exit', onProcessExit);
 
   // Cleanup handler for connection close or error
   const cleanup = () => {
-    if (activeChild) {
-      activeChild.off('exit', onProcessExit);
-      if (session.currentProcess === activeChild) {
-        session.currentProcess = null;
-      }
-      session.activeProcesses.delete(activeChild);
-      console.log(`[StreamServer] Stream connection closed. Cleaning up FFmpeg process.`);
-      try {
-        activeChild.kill('SIGKILL');
-      } catch (e) {
-        // ignore
-      }
+    if (activeChild === proc) {
       activeChild = null;
+    }
+    proc.off('exit', onProcessExit);
+    proc.stdout.removeAllListeners('data');
+    if (session.currentProcess === proc) {
+      session.currentProcess = null;
+    }
+    session.activeProcesses.delete(proc);
+    console.log(`[StreamServer] Stream connection closed. Cleaning up FFmpeg process.`);
+    try {
+      proc.kill('SIGKILL');
+    } catch (e) {
+      // ignore
     }
   };
 
