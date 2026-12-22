@@ -87,31 +87,6 @@ function osHint() {
   return 'Arrastra el video encima del icono del escritorio, o usa Abrir con, o pega aqui la ruta con Ctrl+V.';
 }
 
-function ensurePathBox(container) {
-  if (document.getElementById('videoPathBox')) return document.getElementById('videoPathBox');
-  const box = document.createElement('div');
-  box.id = 'videoPathBox';
-  box.style.cssText = 'margin:12px auto; max-width:520px; text-align:center;';
-  box.innerHTML = `
-    <input id="videoPathInput" type="text" placeholder="Pega aqui la ruta del video (Ctrl+V) o sueltala encima"
-      style="width:100%; padding:8px; border-radius:6px; border:1px solid #555; background:#1c1c1c; color:#eee;" />
-    <div id="videoPathHint" style="display:none; margin-top:6px; font-size:13px; color:#f0ad4e;"></div>
-  `;
-  (container || document.body).appendChild(box);
-
-  const input = box.querySelector('#videoPathInput');
-  const hint = box.querySelector('#videoPathHint');
-
-  const tryLoad = (text) => {
-    const t = (text || '').trim().replace(/^file:\/\//, '');
-    if (t && isVideoPath(t)) {
-      hint.style.display = 'none';
-      loadVideo(t);
-    } else if (t) {
-      hint.textContent = osHint();
-      hint.style.display = 'block';
-    }
-  };
 
   input.addEventListener('paste', (e) => {
     const text = e.clipboardData?.getData('text');
@@ -226,7 +201,6 @@ export function createVideoFilePicker({
     triggerElement.addEventListener('click', pickVideoFile);
   }
 
-  ensurePathBox(triggerElement?.parentElement || document.body);
 
   if (window.backendBridge?.onDragDrop) {
     window.backendBridge.onDragDrop(handleDragDrop);
@@ -236,12 +210,6 @@ export function createVideoFilePicker({
   // da la ruta), mostramos el aviso con las alternativas del SO.
   document.addEventListener('dragover', (e) => { e.preventDefault(); });
   document.addEventListener('drop', (e) => {
-    if (e.target && (e.target.id === 'videoPathInput')) return; // ya lo gestiona la caja
-    if (e.dataTransfer?.files?.length && !e.dataTransfer.getData('text')) {
-      e.preventDefault();
-      const hint = document.getElementById('videoPathHint');
-      if (hint) { hint.textContent = osHint(); hint.style.display = 'block'; }
-    }
   });
 
   document.addEventListener('keydown', async (event) => {
