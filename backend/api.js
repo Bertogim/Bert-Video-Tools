@@ -102,7 +102,15 @@ function zenityFile({ multiple = false, directory = false, save = false, default
   if (directory) args.push('--directory');
   if (save) args.push('--save', '--confirm-overwrite');
   if (defaultPath) args.push('--filename=' + defaultPath);
-  for (const ext of extensions) args.push('--file-filter=*.' + ext);
+  // Un UNICO filtro nombrado con todos los patrones: zenity crea un filtro
+  // seleccionable por cada --file-filter, y con varios filtros sin nombre solo
+  // se mostraba el primero (p.ej. solo *.mp4) salvo que se cambiara a mano.
+  if (extensions.length) {
+    args.push('--file-filter=Admitidos | ' + extensions.map(e => '*.' + e).join(' '));
+    args.push('--file-filter=Todos los archivos | *');
+  } else {
+    args.push('--file-filter=Todos los archivos | *');
+  }
   return new Promise((resolve, reject) => {
     const proc = spawn('zenity', args);
     let out = '', err = '';
