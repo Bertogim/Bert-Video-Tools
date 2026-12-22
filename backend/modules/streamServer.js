@@ -137,6 +137,10 @@ function trySpawnEncoder(encoderName, videoPath, startSec, hasAudio) {
       //'-re', 
       '-readrate', '1', // Force reading at native framerate (1x)
       '-readrate_catchup', '1000',
+      // Rafaga inicial: los primeros segundos de entrada se leen sin respetar
+      // el readrate, para que el primer fragmento llegue de inmediato. El
+      // ritmo 1x se impone despues del burst (estado estacionario intacto).
+      '-readrate_initial_burst', '5',
       '-hwaccel', 'auto', // Attempt automatic hardware decoding
     ];
 
