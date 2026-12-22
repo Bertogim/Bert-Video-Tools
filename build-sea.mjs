@@ -22,18 +22,13 @@ import { execFileSync } from 'child_process';
 import os from 'os';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+// API JS de esbuild y postject: multiplataforma de verdad (los binarios de
+// node_modules/.bin son shell scripts que spawnSync no puede ejecutar en Windows).
+import esbuild from 'esbuild';
+import { inject as postjectInject } from 'postject';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, 'dist');
-// Preferir los binarios instalados en el propio proyecto; si no hay, usar las
-// rutas del entorno o las de trabajo locales (/tmp/opencode/sea-tools).
-const toolBin = (name, envName, tmpName) => {
-  const inProject = path.join(ROOT, 'node_modules', '.bin', name);
-  if (fs.existsSync(inProject)) return inProject;
-  return process.env[envName] || path.join('/tmp/opencode/sea-tools', tmpName || `node_modules/.bin/${name}`);
-};
-const POSTJECT_BIN = toolBin('postject', 'POSTJECT_BIN');
-const ESBUILD_BIN = toolBin('esbuild', 'ESBUILD_BIN');
 
 const isWin = process.argv.includes('--win');
 const hostIdx = process.argv.indexOf('--host');
@@ -101,21 +96,22 @@ console.log(`Assets embebidos: ${collect.length} ficheros (${(totalAssets / 1024
 
 fs.mkdirSync(DIST, { recursive: true });
 const bundle = path.join(DIST, 'bundle.cjs');
-execFileSync(ESBUILD_BIN, [
-  path.join(ROOT, 'server.js'),
-  '--bundle',
-  '--platform=node',
-  '--format=cjs',
+await esbuild.build({
+  entryPoints: [path.join(ROOT, 'server.js')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
   // x11 es dependencia OPCIONAL de dbus-next (solo para sockets X11 directos);
   // en runtime va dentro de un try/catch y no se usa.
-  '--external:x11',
+  external: ['x11'],
   // import.meta no existe en CJS: shimear a __filename (definido en el SEA,
   // que ejecuta el main como CommonJS).
-  '--banner:js=var import_meta_url = require("url").pathToFileURL(__filename).href;',
-  '--define:import.meta.url=import_meta_url',
-  `--outfile=${bundle}`,
-  '--log-level=warning',
-], { stdio: 'inherit', cwd: ROOT });
+  banner: { js: 'var import_meta_url = require("url").pathToFileURL(__filename).href;' },
+  define: { 'import.meta.url': 'import_meta_url' },
+  outfile: bundle,
+  logLevel: 'warning',
+  absWorkingDir: ROOT,
+});
 // El mapa real ya va dentro del bundle: restaurar el stub de desarrollo.
 fs.writeFileSync(RUNTIME, STUB);
 console.log(`Bundle: ${bundle} (${(fs.statSync(bundle).size / 1024 / 1024).toFixed(1)} MB)`);
@@ -141,13 +137,9 @@ fs.copyFileSync(HOST, outExe);
 if (!isWin) fs.chmodSync(outExe, 0o755);
 
 const blobName = crypto.randomBytes(8).toString('hex'); // nombre de recurso arbitrario
-const postjectArgs = [
-  outExe,
-  'NODE_SEA_BLOB',
-  blob,
-  '--sentinel-fuse', 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
-];
-execFileSync(POSTJECT_BIN, postjectArgs, { stdio: 'inherit' });
+await postjectInject(outExe, 'NODE_SEA_BLOB', fs.readFileSync(blob), {
+  sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
+});
 
 // Limpieza final (por si algo fallo antes de restaurar el stub).
 fs.writeFileSync(RUNTIME, STUB);
