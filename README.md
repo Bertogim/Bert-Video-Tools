@@ -1,75 +1,88 @@
-# Bert Video Tools (standalone, Node.js sin Tauri)
+# Bert Video Tools
 
-Versión de escritorio de Bert Video Tools hecha **solo con Node.js**: no usa
-Tauri, ni Electron, ni Vite. Es un servidor HTTP en `127.0.0.1` con icono en
-la bandeja del sistema; al hacer clic se abre en tu navegador.
+Suite de herramientas de vídeo (descargar, comprimir, info, marca de agua, cola)
+100% standalone en **Node.js puro**: sin Tauri, sin Vite, sin paso de
+compilación del frontend y sin Python.
+
+```
+node server.js
+```
+
+y listo: la app sirve su interfaz en `http://localhost:25000` (o el primer
+puerto libre entre 25000 y 25100), abre el navegador, y pone un icono en la
+bandeja del sistema.
+
+## Características
+
+- **Interfaz web local**: el servidor escucha solo en `127.0.0.1`; el
+  frontend se sirve plano (HTML/CSS/JS sin compilar) desde `frontend/`.
+- **Bandeja del sistema en Node puro**:
+  - Linux: `StatusNotifierItem` + menú `com.canonical.dbusmenu` sobre D-Bus
+    (`dbus-next`), icono enviado como `IconPixmap` (no necesita ficheros en
+    disco ni librerías del sistema más allá de D-Bus, que ya está en cualquier
+    escritorio).
+  - Windows: `NotifyIcon` de WinForms lanzado vía PowerShell incrustado.
+  - Clic en el icono = abrir la app; menú derecho = *Abrir* / *Salir*.
+  - Si la bandeja falla, la app sigue funcionando igualmente.
+- **Instancia única**: un segundo arranque no duplica el servidor; con
+  `--replace` cierra la instancia anterior y ocupa su puesto.
+- **Apertura de vídeo**:
+  - pasando la ruta como argumento: `node server.js /ruta/al/video.mkv`
+  - asociación "Abrir con" del sistema operativo
+  - arrastrando el archivo a la ventana
+  - `Ctrl+V` (pegar ruta/portapapeles)
+
+## Requisitos
+
+- Node.js 18 o superior (sin dependencias de compilación).
+- `ffmpeg`/`ffprobe`/`yt-dlp` en el PATH, o en la carpeta de datos de la app
+  (`~/.local/share/bertogim-video-tools/Video/tools` en Linux), donde se
+  descargan automáticamente si faltan.
+- Linux: cualquier escritorio con soporte de bandeja SNI (Cinnamon, KDE,
+  GNOME con extensión AppIndicator, XFCE...). Windows: PowerShell (viene de
+  serie).
 
 ## Uso
 
-```bash
-npm install
-npm start            # = node server.js
-```
-
-- Arranca en `http://localhost:25000`. Si el puerto está ocupado prueba
-  25001, 25002… y **guarda el elegido** en
-  `~/.local/share/bertogim-video-tools/Video/standalone-port.json`
-  (Windows: `%APPDATA%\bertogim-video-tools\Video\`).
-- Si ya hay una instancia corriendo te avisa (`Ya hay una instancia…`) y abre
-  el navegador en ella. Para reiniciarla: `node server.js --replace`.
-- `node server.js --no-tray` arranca sin icono de bandeja.
-- `node server.js "/ruta/al/video.mp4"` abre la app con ese vídeo (Abrir con /
-  arrastrar encima del icono). Si ya está corriendo, se lo pasa a la instancia
-  activa y se cierra.
-
-## Bandeja del sistema
-
-Al arrancar se lanza `scripts/tray.py` (Python + Ayatana AppIndicator en
-Linux; requiere `python3-gi` y el typelib de AppIndicator/Ayatana):
-
-- **Clic** en el icono → abre el navegador en `http://localhost:<puerto>`
-- **Clic derecho → Salir** → cierra el servidor y quita el icono
-
-## Integración con el SO (Abrir con / arrastrar al icono)
-
-- **Linux** (sin root): `bash scripts/install-linux.sh`
-  - Crea `~/.local/share/applications/bert-video-tools.desktop` con
-    `Exec=node …/server.js %F` → aparece en *Abrir con* del explorador.
-  - Crea un icono en el escritorio: doble clic abre la app y **arrastrar un
-    vídeo encima del icono se lo abre directamente**.
-- **Windows** (sin admin): `powershell -ExecutionPolicy Bypass -File scripts/install-windows.ps1`
-  - Registra el ProgID en `HKCU` con `shell\open\command` → `node.exe server.js "%1"`,
-    asocia las extensiones de vídeo en `OpenWithProgids` y crea un acceso
-    directo en el Escritorio (arrastrar un vídeo encima funciona igual).
-- macOS no está soportado en esta versión.
-
-## Cómo meter un vídeo
-
-1. **Abrir con** el programa (clic derecho sobre el vídeo) — Linux y Windows.
-2. **Arrastrar el vídeo encima del icono del escritorio**.
-3. **Pegar la ruta** en la caja de texto de la app con Ctrl+V (en Linux,
-   Ctrl+C sobre el archivo en el explorador y Ctrl+V; en Windows, Shift+clic
-   derecho → *Copiar como ruta* y Ctrl+V).
-4. **Soltar la ruta encima de la caja de texto** de la app (cuando el
-   navegador la suelta como texto).
-5. Arrastrar el archivo **dentro** del navegador: si el navegador no da la
-   ruta, la app te muestra el aviso con las alternativas según tu SO.
+| Acción | Cómo |
+| --- | --- |
+| Arrancar | `node server.js` |
+| Reemplazar la instancia en marcha | `node server.js --replace` |
+| Abrir un vídeo directamente | `node server.js /ruta/video.mkv` |
+| Sin bandeja | `node server.js --no-tray` |
+| Cerrar la app | menú del tray → *Salir*, o botón de apagado en la web |
 
 ## Estructura
 
 ```
-server.js               servidor HTTP 127.0.0.1 + instancia única + SSE + bandeja
-backend/api.js          comandos (equivalente a node_main.js del Tauri)
-backend/events.js       hub SSE (sustituye al stdout del backend)
-backend/modules/        lógica reutilizada del backend original (jobs, ffmpeg, …)
-frontend/               frontend servido tal cual (módulos ES, sin build)
-  UtilJS/bridge.js      fetch('/api/cmd') + EventSource('/api/events') en vez de invoke/listen
-public/                 copia servida de frontend/ (npm run sync:public)
-scripts/tray.py         bandeja del sistema (clic = abrir, derecho = salir)
-scripts/install-linux.sh / install-windows.ps1   integración Abrir con + icono
+server.js               servidor HTTP + arranque (instancia única, tray, CLI)
+frontend/               interfaz servida tal cual (JS plano, sin build)
+backend/
+  api.js                API de comandos del frontend (descarga, compresión...)
+  events.js             eventos SSE
+  modules/
+    tray.js             bandeja del sistema (D-Bus SNI / PowerShell)
+    streamServer.js     servidor de streaming de vídeo (rango de bytes)
+    variables.js        rutas de datos, tools, salida...
+assets/                 icono de la app (PNG/ICO)
 ```
 
-Tras editar el frontend: `npm run sync:public` para copiarlo a `public/`.
+## API interna (referencia rápida)
 
-La versión original con Tauri vive en el repo privado
-`Bertogim/Bert-Video-Tools-Tauri`.
+| Ruta | Método | Función |
+| --- | --- | --- |
+| `/api/info` | GET | versión, rutas y estado del servidor |
+| `/api/cmd` | POST | ejecuta un comando del backend |
+| `/api/events` | GET | stream de eventos (SSE) |
+| `/api/shutdown` | POST | cierra la app |
+| `/local/<ruta>` | GET | sirve un fichero local (streaming con rangos) |
+
+## Notas técnicas
+
+- El frontend es JS plano: edita y recarga, no hay `npm run build` ni pasos de
+  sincronización.
+- La bandeja de Linux no depende de Python ni de AppIndicator: habla D-Bus
+  directamente con el `StatusNotifierWatcher` del escritorio y registra el menú
+  con la especificación `com.canonical.dbusmenu`.
+- El directorio de datos es `$HOME/.local/share/bertogim-video-tools/Video`
+  (Linux) o `%APPDATA%/bertogim-video-tools/Video` (Windows).

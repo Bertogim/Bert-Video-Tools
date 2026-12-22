@@ -119,9 +119,9 @@ export function logNow(origin, ...args) {
 
 export { flush as flushLogs };
 
-// Se instala al importarse, no cuando main.ts llama a initLogger(). Los
+// Se instala al importarse, no cuando main.js llama a initLogger(). Los
 // imports de un modulo de ES se evaluan antes que su cuerpo, asi que
-// `import './bridge.js'` en main.ts corria bridge ANTES de que llegara el
+// `import './bridge.js'` en main.js corria bridge ANTES de que llegara el
 // initLogger() de la linea siguiente y se perdia todo el arranque. Como
 // bridge.js tambien importa este modulo, el hook queda puesto en el momento
 // justo: antes de que bridge.js ejecute su codigo de nivel superior.

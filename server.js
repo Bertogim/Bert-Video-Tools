@@ -6,6 +6,8 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { handleCommand } from './backend/api.js';
 import { addClient, removeClient, broadcast } from './backend/events.js';
+import { startTray } from './backend/modules/tray.js';
+import { createRequire } from 'module';
 
 // El servidor de streaming vive en este mismo proceso: una excepcion no
 // capturada en un handler HTTP tumbaria la app entera. Loguear y seguir.
@@ -13,7 +15,16 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e));
 process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// En el ejecutable SEA (build-sea.mjs) este modulo lleva el frontend y el
+// icono embebidos en base64. En desarrollo es un stub que exporta null.
+const require = createRequire(import.meta.url);
+let SEA = null;
+try { SEA = require('./sea-runtime.cjs'); } catch { /* no existe: modo dev */ }
+const SEA_ASSETS = SEA && SEA.assets ? SEA.assets : null;
+
+const PUBLIC_DIR = path.join(__dirname, 'frontend');
+const ASSETS_DIR = path.join(__dirname, 'assets');
 
 // Misma carpeta de datos que la version Tauri, para poder reutilizar
 // los modulos del backend (jobs, ffmpeg, compresor...) en los proximos pasos.
@@ -163,17 +174,50 @@ function serveStatic(req, res, pathname) {
     res.end();
     return;
   }
-  // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
-  if (!path.extname(pathname) && fs.existsSync(path.join(PUBLIC_DIR, pathname + '.html'))) {
-    pathname = pathname + '.html';
-  }
 
   let rel = decodeURIComponent(pathname);
   if (rel === '/') rel = '/index.html';
 
-  // Proteccion contra path traversal: la ruta resuelta debe quedar dentro de public/
-  const filePath = path.resolve(PUBLIC_DIR, '.' + rel);
-  if (!filePath.startsWith(PUBLIC_DIR + path.sep) && filePath !== PUBLIC_DIR) {
+  // /assets/* sale de la carpeta assets/ de la raiz (icono, etc.); el resto
+  // de frontend/. En modo SEA (ejecutable unico) los dos salen del mapa
+  // embebido en base64 y no se toca el disco.
+  const isAsset = rel.startsWith('/assets/');
+  const baseDir = isAsset ? ASSETS_DIR : PUBLIC_DIR;
+  let relPath = isAsset ? rel.slice('/assets/'.length) : rel;
+  const keyFor = (p) => (isAsset ? 'assets/' : 'frontend/') + String(p).replace(/^\/+/, '');
+
+  if (SEA_ASSETS) {
+    if (relPath.includes('..')) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    let key = keyFor(relPath);
+    // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
+    if (!(key in SEA_ASSETS) && !isAsset && !path.extname(relPath) && (keyFor(relPath + '.html') in SEA_ASSETS)) {
+      key = keyFor(relPath + '.html');
+    }
+    const b64 = SEA_ASSETS[key];
+    if (b64 == null) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 - no encontrado: ' + rel);
+      return;
+    }
+    const ext = path.extname(key).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.end(Buffer.from(b64, 'base64'));
+    return;
+  }
+
+  // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
+  if (!isAsset && !path.extname(relPath) && fs.existsSync(path.join(baseDir, relPath + '.html'))) {
+    relPath = relPath + '.html';
+  }
+
+  // Proteccion contra path traversal: la ruta resuelta debe quedar dentro de
+  // la carpeta base.
+  const filePath = path.resolve(baseDir, '.' + (relPath.startsWith('/') ? relPath : '/' + relPath));
+  if (!filePath.startsWith(baseDir + path.sep) && filePath !== baseDir) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -207,26 +251,6 @@ function tryListen(server, port) {
   });
 }
 
-
-// --- Bandeja del sistema ----------------------------------------------------
-let trayProc = null;
-function startTray(port) {
-  if (process.argv.includes('--no-tray')) return;
-  const trayScript = path.join(__dirname, 'scripts', 'tray.py');
-  if (!fs.existsSync(trayScript)) return;
-  try {
-    trayProc = spawn('python3', [trayScript, String(port), String(process.pid)], {
-      detached: true,
-      stdio: 'ignore',
-      env: { ...process.env, DISPLAY: process.env.DISPLAY || ':0' },
-    });
-    trayProc.unref();
-    process.on('exit', () => { try { trayProc && trayProc.kill(); } catch {} });
-    console.log('Bandeja del sistema iniciada (clic = abrir, menu derecho = salir)');
-  } catch (e) {
-    console.error('No se pudo iniciar la bandeja:', e.message);
-  }
-}
 
 async function main() {
   const saved = loadSavedPort();
@@ -377,9 +401,18 @@ async function main() {
   updateLock(chosen);
   process.on('exit', releaseLock);
 
-  // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir)
-  startTray(chosen);
+  // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir).
+  // Vive en este proceso (Node puro); si falla, la app sigue funcionando.
   const url = `http://localhost:${chosen}`;
+  startTray({
+    port: chosen,
+    url,
+    onOpen: () => openBrowser(url),
+    onQuit: () => setTimeout(() => process.exit(0), 200),
+    iconPng: fs.existsSync(path.join(ASSETS_DIR, 'icon.png')) ? fs.readFileSync(path.join(ASSETS_DIR, 'icon.png')) : null,
+    iconIcoPath: path.join(ASSETS_DIR, 'icon.ico'),
+    appDataDir,
+  }).catch(() => {});
   console.log(`Bert Video Tools escuchando en ${url}`);
   console.log(`Carpeta de datos: ${appDataDir}`);
   console.log(`Puerto guardado en: ${PORT_FILE}`);

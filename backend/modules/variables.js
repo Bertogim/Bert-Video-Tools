@@ -52,10 +52,11 @@ const OUT_DIR = path.join(appDataDir, 'Output');
 const binariesPath = BIN_DIR;
 const outputBaseDir = path.join(appDataDir, 'Output');
 
-// Carpeta con las herramientas empaquetadas dentro de la app (scripts/
-// prepare-tools.mjs). Rust pasa la raiz en BERTOGIM_TOOLS porque este backend
-// vive en la carpeta de datos y no puede deducirla solo; aqui se le anade el
-// subdirectorio de la plataforma, que es como los organiza el script.
+// Carpeta con las herramientas empaquetadas dentro de la app (las organiza
+// build-sea.mjs al empaquetar). Rust pasa la raiz en BERTOGIM_TOOLS porque
+// este backend vive en la carpeta de datos y no puede deducirla solo; aqui se
+// le anade el subdirectorio de la plataforma, que es como las organiza el
+// empaquetado.
 // Si no existe, `null` y todo se descarga como antes.
 const TOOLS_OS_KEY =
   process.platform === 'win32'
