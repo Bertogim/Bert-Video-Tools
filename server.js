@@ -7,6 +7,11 @@ import { fileURLToPath } from 'url';
 import { handleCommand } from './backend/api.js';
 import { addClient, removeClient, broadcast } from './backend/events.js';
 
+// El servidor de streaming vive en este mismo proceso: una excepcion no
+// capturada en un handler HTTP tumbaria la app entera. Loguear y seguir.
+process.on('uncaughtException', (e) => console.error('[uncaughtException]', e));
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -253,7 +258,8 @@ async function main() {
           const msg = JSON.parse(body || '{}');
           const result = await handleCommand(msg.cmd, msg.args || {});
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-          res.end(JSON.stringify({ id: msg.id ?? 0, data: result ?? { success: true } }));
+          // Ojo: null es una respuesta valida (dialogo cancelado) -> no usar ??
+          res.end(JSON.stringify({ id: msg.id ?? 0, data: result === undefined ? { success: true } : result }));
         } catch (e) {
           res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ id: 0, data: null, error: e && e.message ? e.message : String(e) }));

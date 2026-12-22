@@ -158,8 +158,8 @@ export async function handleCommand(cmd, args = {}) {
     case 'resumeJob': resumeJob(args.jobId); return { success: true };
     case 'cancelJob': cancelJob(args.jobId); return { success: true };
     case 'getStreamId': return registerStream(args.videoPath);
-    case 'pauseStream': return { success: pauseStream(args.streamId) };
-    case 'resumeStream': return { success: resumeStream(args.streamId) };
+    case 'pauseStream': { try { pauseStream(args.streamId); } catch (e) { console.error('[pauseStream]', e); } return { success: true }; }
+    case 'resumeStream': { try { resumeStream(args.streamId); } catch (e) { console.error('[resumeStream]', e); } return { success: true }; }
     case 'getVideoInfo': return getVideoInfo(args.videoPath);
     case 'newFolderNum': return { num: newFolderNum() };
     case 'runFFmpeg': return runCommand(args.folderID, args.command);
