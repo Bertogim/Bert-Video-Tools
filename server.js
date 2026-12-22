@@ -51,25 +51,50 @@ function savePort(port) {
   }
 }
 
-// --- Instancia unica -------------------------------------------------------
-const PID_FILE = path.join(appDataDir, 'standalone.pid');
+// --- Instancia unica: candado atomico (O_EXCL) ------------------------------
+// Un unico proceso puede crear el lock; los demas ven el PID vivo, abren el
+// navegador en la instancia existente y se cierran. El lock es la unica
+// fuente de verdad: nada de sondas a puertos ni PID files sueltos.
+const LOCK_FILE = path.join(appDataDir, 'standalone.lock');
 const REPLACE = process.argv.includes('--replace');
-
-function writePidFile() {
-  try { fs.writeFileSync(PID_FILE, String(process.pid)); } catch { /* no bloquear arranque */ }
-}
-
-function removePidFile() {
-  try {
-    if (fs.existsSync(PID_FILE) && fs.readFileSync(PID_FILE, 'utf-8').trim() === String(process.pid)) {
-      fs.unlinkSync(PID_FILE);
-    }
-  } catch { /* nada */ }
-}
 
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (e) { return e.code === 'EPERM'; } // existe pero es de otro usuario
+}
+
+function readLock() {
+  try {
+    const data = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf-8'));
+    if (Number.isInteger(data.pid)) return data;
+  } catch { /* no existe o esta corrupto */ }
+  return null;
+}
+
+function acquireLock() {
+  try {
+    const fd = fs.openSync(LOCK_FILE, 'wx'); // EEXIST si ya hay lock
+    fs.writeFileSync(fd, JSON.stringify({ pid: process.pid }));
+    fs.closeSync(fd);
+    return true;
+  } catch (e) {
+    if (e.code !== 'EEXIST') return true; // no bloquear el arranque
+    const lock = readLock();
+    if (lock && pidAlive(lock.pid)) return false; // ya hay instancia viva
+    try { fs.unlinkSync(LOCK_FILE); } catch { /* nada */ }
+    return acquireLock(); // lock stale: un reintento
+  }
+}
+
+function updateLock(port) {
+  try { fs.writeFileSync(LOCK_FILE, JSON.stringify({ pid: process.pid, port })); } catch { /* nada */ }
+}
+
+function releaseLock() {
+  try {
+    const lock = readLock();
+    if (lock && lock.pid === process.pid) fs.unlinkSync(LOCK_FILE);
+  } catch { /* nada */ }
 }
 
 async function instanceInfo(port) {
@@ -78,6 +103,27 @@ async function instanceInfo(port) {
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
+}
+
+// --replace: cerrar la instancia anterior barriendo los puertos conocidos
+async function shutdownRunning(lock) {
+  const ports = new Set();
+  const saved = loadSavedPort();
+  if (saved) ports.add(saved);
+  if (Number.isInteger(lock.port)) ports.add(lock.port);
+  for (let p = BASE_PORT; p <= BASE_PORT + 20; p++) ports.add(p);
+  for (const p of ports) {
+    try {
+      await fetch(`http://127.0.0.1:${p}/api/shutdown`, { method: 'POST', signal: AbortSignal.timeout(800) });
+    } catch { /* no responde: no es nuestra instancia */ }
+  }
+  for (let i = 0; i < 50 && pidAlive(lock.pid); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (pidAlive(lock.pid)) {
+    try { process.kill(lock.pid, 'SIGKILL'); } catch { /* nada */ }
+  }
+  try { fs.unlinkSync(LOCK_FILE); } catch { /* nada */ }
 }
 
 function openBrowser(url) {
@@ -171,25 +217,30 @@ function startTray(port) {
 }
 
 async function main() {
-  // --- Comprobar si ya hay una instancia corriendo -------------------------
   const saved = loadSavedPort();
-  let running = null;
-  if (saved) {
-    const info = await instanceInfo(saved);
-    let alive = !!info;
-    if (info && fs.existsSync(PID_FILE)) {
-      const pid = parseInt(fs.readFileSync(PID_FILE, 'utf-8').trim(), 10);
-      alive = Number.isInteger(pid) && pidAlive(pid);
-    }
-    if (alive) running = { port: saved, info };
-  }
-
   const argvPaths = process.argv.slice(2).filter((a) => !a.startsWith('--') && fs.existsSync(a));
 
-  if (running && !REPLACE) {
-    const url = `http://127.0.0.1:${running.port}`;
-    console.log(`Ya hay una instancia de Bert Video Tools corriendo en ${url} (PID ${running.info?.pid}).`);
-    console.log('Abriendo el navegador en esa instancia. Usa --replace para reiniciarla.');
+  // --- --replace: cerrar primero la instancia anterior, si la hay ----------
+  if (REPLACE) {
+    const old = readLock();
+    if (old && old.pid !== process.pid && pidAlive(old.pid)) {
+      console.log(`--replace: cerrando la instancia anterior (PID ${old.pid})...`);
+      await shutdownRunning(old);
+      console.log('Instancia anterior cerrada.');
+    } else {
+      try { fs.unlinkSync(LOCK_FILE); } catch { /* lock stale o inexistente */ }
+    }
+  }
+
+  // --- Instancia unica: si el lock ya existe y esta vivo, somos el segundo -
+  if (!acquireLock()) {
+    const lock = readLock();
+    let port = (lock && lock.port) || saved || BASE_PORT;
+    const info = await instanceInfo(port);
+    if (info) port = info.port;
+    const url = `http://127.0.0.1:${port}`;
+    console.log(`Ya hay una instancia corriendo en ${url} (PID ${lock ? lock.pid : '?'})`);
+    console.log('Abriendo el navegador en ella. Usa --replace para reiniciarla.');
     openBrowser(argvPaths.length ? `${url}/?open=${encodeURIComponent(argvPaths[0])}` : url);
     if (argvPaths.length) {
       fetch(`${url}/api/cmd`, {
@@ -199,21 +250,6 @@ async function main() {
       }).catch(() => {});
     }
     process.exit(0);
-  }
-
-  if (running && REPLACE) {
-    console.log(`Cerrando la instancia existente en el puerto ${running.port} (--replace)...`);
-    try {
-      await fetch(`http://127.0.0.1:${running.port}/api/shutdown`, { method: 'POST', signal: AbortSignal.timeout(3000) });
-    } catch { /* si no responde, se comprueba con el PID */ }
-    // Esperar a que el proceso anterior muera (max 5 s)
-    const pid = running.info?.pid;
-    for (let i = 0; i < 50; i++) {
-      if (Number.isInteger(pid) && !pidAlive(pid)) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    removePidFile();
-    console.log('Instancia anterior cerrada.');
   }
 
   const server = http.createServer((req, res) => {
@@ -326,8 +362,8 @@ async function main() {
   }
 
   savePort(chosen);
-  writePidFile();
-  process.on('exit', removePidFile);
+  updateLock(chosen);
+  process.on('exit', releaseLock);
 
   // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir)
   startTray(chosen);
