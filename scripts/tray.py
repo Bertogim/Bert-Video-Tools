@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bandeja del sistema de Bert Video Tools (version standalone, sin Tauri).
 
-- Clic en el icono / "Abrir": abre el navegador en http://127.0.0.1:<puerto>
+- Clic en el icono / "Abrir": abre el navegador en http://localhost:<puerto>
 - Clic derecho / "Salir": cierra el servidor y quita el icono
 - Si el servidor muere, el icono se autodestruye (watchdog cada 3 s)
 
@@ -37,7 +37,7 @@ def get_port():
 
 
 PORT = get_port()
-URL = f'http://127.0.0.1:{PORT}'
+URL = f'http://localhost:{PORT}'
 
 
 def server_alive():

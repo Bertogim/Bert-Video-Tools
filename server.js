@@ -99,7 +99,7 @@ function releaseLock() {
 
 async function instanceInfo(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/info`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`http://localhost:${port}/api/info`, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
@@ -155,7 +155,19 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
-function serveStatic(req, res, pathname) {
+function serveStatic(req, res, pathname) {function serveStatic(req, res, pathname) {
+  // Rutas limpias: /foo.html redirige (301) a /foo, y /index.html a /
+  if (pathname.endsWith('.html')) {
+    const target = pathname === '/index.html' ? '/' : pathname.slice(0, -5);
+    res.writeHead(301, { 'Location': target });
+    res.end();
+    return;
+  }
+  // Sin extension: probar con .html (p.ej. /downloading -> /downloading.html)
+  if (!path.extname(pathname) && fs.existsSync(path.join(PUBLIC_DIR, pathname + '.html'))) {
+    pathname = pathname + '.html';
+  }
+
   let rel = decodeURIComponent(pathname);
   if (rel === '/') rel = '/index.html';
 
@@ -238,7 +250,7 @@ async function main() {
     let port = (lock && lock.port) || saved || BASE_PORT;
     const info = await instanceInfo(port);
     if (info) port = info.port;
-    const url = `http://127.0.0.1:${port}`;
+    const url = `http://localhost:${port}`;
     console.log(`Ya hay una instancia corriendo en ${url} (PID ${lock ? lock.pid : '?'})`);
     console.log('Abriendo el navegador en ella. Usa --replace para reiniciarla.');
     openBrowser(argvPaths.length ? `${url}/?open=${encodeURIComponent(argvPaths[0])}` : url);
@@ -367,7 +379,7 @@ async function main() {
 
   // Bandeja del sistema: icono en el tray (clic = navegador, derecho = salir)
   startTray(chosen);
-  const url = `http://127.0.0.1:${chosen}`;
+  const url = `http://localhost:${chosen}`;
   console.log(`Bert Video Tools escuchando en ${url}`);
   console.log(`Carpeta de datos: ${appDataDir}`);
   console.log(`Puerto guardado en: ${PORT_FILE}`);

@@ -11,7 +11,7 @@ npm install
 npm start            # = node server.js
 ```
 
-- Arranca en `http://127.0.0.1:25000`. Si el puerto está ocupado prueba
+- Arranca en `http://localhost:25000`. Si el puerto está ocupado prueba
   25001, 25002… y **guarda el elegido** en
   `~/.local/share/bertogim-video-tools/Video/standalone-port.json`
   (Windows: `%APPDATA%\bertogim-video-tools\Video\`).
@@ -27,7 +27,7 @@ npm start            # = node server.js
 Al arrancar se lanza `scripts/tray.py` (Python + Ayatana AppIndicator en
 Linux; requiere `python3-gi` y el typelib de AppIndicator/Ayatana):
 
-- **Clic** en el icono → abre el navegador en `http://127.0.0.1:<puerto>`
+- **Clic** en el icono → abre el navegador en `http://localhost:<puerto>`
 - **Clic derecho → Salir** → cierra el servidor y quita el icono
 
 ## Integración con el SO (Abrir con / arrastrar al icono)

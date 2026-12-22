@@ -6,12 +6,12 @@ export function initHeader() {
 
 
         const innerNav = `
-            <!--<a href="./compressor.html" es-translation="Compresor de Video">Video Compress</a>-->
-            <!--<a href="./conversor.html" es-translation="Conversor de Multimedia">Media Conversor</a>-->
-            <!--<a href="./mp4-to-mp3.html" es-translation="MP4 a MP3">MP4 to MP3</a>-->
-            <a href="/index.html" es-translation="Inicio">Home</a>
+            <!--<a href="./compressor" es-translation="Compresor de Video">Video Compress</a>-->
+            <!--<a href="./conversor" es-translation="Conversor de Multimedia">Media Conversor</a>-->
+            <!--<a href="./mp4-to-mp3" es-translation="MP4 a MP3">MP4 to MP3</a>-->
+            <a href="/index" es-translation="Inicio">Home</a>
             <p>|</p>
-            <a href="/InfoQueue/queue.html" es-translation="Cola de procesamiento">Processer queue</a>
+            <a href="/InfoQueue/queue" es-translation="Cola de procesamiento">Processer queue</a>
             <button style="display:none" id="check-updates-btn" class="header-update-btn" es-translation="Actualización Disponible">Update Available</button>
         `
 
