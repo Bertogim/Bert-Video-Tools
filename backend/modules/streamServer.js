@@ -221,6 +221,7 @@ function trySpawnEncoder(encoderName, videoPath, startSec, hasAudio) {
  * Handles incoming HTTP stream requests.
  */
 async function handleRequest(req, res) {
+  try {
   // Add CORS headers for webview compatibility
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
@@ -370,6 +371,14 @@ async function handleRequest(req, res) {
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);
+
+  } catch (e) {
+    console.error("[StreamServer] handleRequest error:", e);
+    try {
+      if (!res.headersSent) res.writeHead(500, { "Content-Type": "text/plain" });
+      res.end("Stream error: " + (e && e.message ? e.message : String(e)));
+    } catch (_) {}
+  }
 }
 
 /**
