@@ -8,16 +8,20 @@ let binaries;
 if (process.platform === 'win32') {
   binaries = [
     {
-      url: 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-git-full.7z',
+      // .zip (not .7z): tar.exe/Expand-Archive extract it without external tools
+      url: 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
       names: ['ffmpeg.exe', 'ffprobe.exe'],
+      label: 'ffmpeg / ffprobe',
     },
     {
       url: 'https://mkvtoolnix.download/windows/releases/94.0/mkvtoolnix-64-bit-94.0.7z',
       names: ['mkvmerge.exe'],
+      label: 'mkvmerge',
     },
     {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',
       names: ['yt-dlp.exe'],
+      label: 'yt-dlp',
     },
   ];
 } else {
@@ -26,10 +30,12 @@ if (process.platform === 'win32') {
     {
       url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz',
       names: ['ffmpeg', 'ffprobe'],
+      label: 'ffmpeg / ffprobe',
     },
     {
       url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp',
       names: ['yt-dlp'],
+      label: 'yt-dlp',
     },
   ];
 }

@@ -86,6 +86,8 @@ window.backendBridge = {
   offDragDrop: () => { dragDropCallbacks.clear(); },
   readClipboard: () => READ_CLIPBOARD(),
   diagnostics: () => backendCommand('app_diagnostics'),
+  toolsStatus: () => backendCommand('toolsStatus'),
+  startToolsDownload: () => backendCommand('startToolsDownload'),
 };
 
 // --- Backend events over SSE ------------------------------------------------
@@ -124,6 +126,7 @@ const _ffmpegProgressCallbacks = new Map();
 
 window.backendReceiver = {
   onProgress: (callback) => onEvent('download-progress', callback),
+  onDownloadError: (callback) => onEvent('download-error', callback),
   onFFmpegProgress: (folderID, callback) => {
     _ffmpegProgressCallbacks.set(folderID, callback);
     onEvent('ffmpeg-progress', (msg) => {
@@ -140,6 +143,18 @@ logNow('BOOT', 'Requesting backend startup');
 backendCommand('start_backend_once')
   .then((res) => console.log('[start-all]', res))
   .catch((err) => console.error('[start-all error]', err));
+
+// If the external tools are not installed yet, every page (opened now or
+// while the download is running) goes to the download screen. The backend
+// also broadcasts a 'navigate' when it finishes; this covers a tab that
+// connected after that broadcast.
+backendCommand('toolsStatus')
+  .then((s) => {
+    if (s && !s.ready && !window.location.pathname.startsWith('/downloading')) {
+      window.location.href = '/downloading.html';
+    }
+  })
+  .catch(() => { /* the backend will handle the navigation */ });
 
 backendCommand('app_diagnostics')
   .then((diag) => console.log('[diagnostics]', diag))

@@ -39,7 +39,7 @@ jobs:
       - name: Smoke test
         run: |
           export HOME="$(mktemp -d)"
-          ./dist/BertVideoTools --no-tray > smoke.log 2>&1 &
+          ./dist/BertVideoTools --no-tray --no-browser > smoke.log 2>&1 &
           APP_PID=$!
           ok=0
           for i in $(seq 1 30); do
@@ -85,7 +85,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "dist\BertVideoTools.exe" `
-            -ArgumentList "--no-tray" -WorkingDirectory "." -WindowStyle Hidden -PassThru
+            -ArgumentList "--no-tray","--no-browser" -WorkingDirectory "." -WindowStyle Hidden -PassThru
           $ok = $false
           for ($i = 0; $i -lt 30; $i++) {
             try {
@@ -157,7 +157,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # --prerelease: every release stays a pre-release for now (see AGENTS.md).
+          # Remove the flag only when the owner says the app is stable.
           gh release create "${GITHUB_REF_NAME}" \
+            --prerelease \
             --title "Bert Video Tools ${GITHUB_REF_NAME}" \
             --notes-file release-notes.md \
             artifacts/linux-x64/* artifacts/windows-x64/*

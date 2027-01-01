@@ -132,12 +132,15 @@ async function shutdownRunning(lock) {
 }
 
 function openBrowser(url) {
+  // .unref() so the helper never keeps the server alive, and an error
+  // handler so a missing xdg-open (headless machines) cannot crash the app.
+  const safe = (child) => { child.unref(); child.on('error', () => { }); return child; };
   if (process.platform === 'win32') {
-    spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+    safe(spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }));
   } else if (process.platform === 'darwin') {
-    spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    safe(spawn('open', [url], { detached: true, stdio: 'ignore' }));
   } else {
-    spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    safe(spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }));
   }
 }
 
@@ -400,6 +403,14 @@ async function main() {
   // In SEA mode there is no assets/ folder on disk: the PNG comes from the
   // embedded map and the .ico (which the Windows tray needs on disk) is
   // extracted once to the data folder.
+  // Open the UI in the browser. A fresh instance always does it: without
+  // this, the first launch only left the server + tray running and the user
+  // had to start the program a second time to see the window.
+  // --no-browser skips it (CI, servers, tests).
+  if (!process.argv.includes('--no-browser')) {
+    openBrowser(argvPaths.length ? `${url}/?open=${encodeURIComponent(argvPaths[0])}` : url);
+  }
+
   const SEA_ICO = path.join(appDataDir, 'icon.ico');
   let iconPng = null;
   if (fs.existsSync(path.join(ASSETS_DIR, 'icon.png'))) {

@@ -14,6 +14,7 @@ import { getVideoInfo } from './modules/ffmpegUtils.js';
 import { runCommand, newFolderNum } from './modules/runCommand.js';
 import { generateCompressionFFmpegCommands } from './modules/compressor/compressor.js';
 import { registerStream, pauseStream, resumeStream, startStreamServer } from './modules/streamServer.js';
+import { toolsStatus, downloadTools } from './modules/toolsDownloader.js';
 
 const storage = new SimpleStorage('video-tools-config.json');
 if (storage.get('OutputFolderNum') === undefined) storage.set('OutputFolderNum', 0);
@@ -22,13 +23,26 @@ let streamPort = null;
 let STARTED = false;
 
 async function startAll() {
-  broadcast('navigate', '/downloading.html');
   // The streaming server starts on its own port (finds a free one and saves it)
   try {
     streamPort = await startStreamServer(3000);
     console.log(`[Backend] Servidor de streaming en el puerto ${streamPort}`);
   } catch (e) {
     console.error('[Backend] Error al iniciar el servidor de streaming:', e);
+  }
+
+  // External tools (ffmpeg/ffprobe/yt-dlp/mkvmerge): if anything is missing,
+  // show the download screen, fetch it and only then open the main UI. This
+  // used to be done by the Rust side in the Tauri version.
+  try {
+    if (!toolsStatus().ready) {
+      broadcast('navigate', '/downloading.html');
+      await downloadTools();
+    }
+  } catch (e) {
+    console.error('[Backend] La descarga de herramientas fallo:', e);
+    broadcast('download-error', { message: (e && e.message) || String(e) });
+    return; // stay on downloading.html; the page offers a Retry button
   }
   broadcast('navigate', '/index.html');
 }
@@ -215,6 +229,23 @@ export async function handleCommand(cmd, args = {}) {
         return { started: true };
       }
       return { started: false, alreadyStarted: true };
+    }
+    case 'toolsStatus': {
+      const s = toolsStatus();
+      return { ready: s.ready, running: s.running };
+    }
+    case 'startToolsDownload': {
+      // Retry button on the downloading screen (and any page that notices the
+      // tools are missing). Idempotent: a run in progress is reused.
+      const status = toolsStatus();
+      if (status.ready) return { ready: true };
+      downloadTools()
+        .then(() => broadcast('navigate', '/index.html'))
+        .catch((e) => {
+          console.error('[Backend] La descarga de herramientas fallo:', e);
+          broadcast('download-error', { message: (e && e.message) || String(e) });
+        });
+      return { started: true };
     }
     case 'openPaths': {
       // Open paths arriving via argv / "Open with" / drag onto the icon

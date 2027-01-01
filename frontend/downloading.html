@@ -94,6 +94,27 @@
             font-weight: bold;
             margin-top: 10px;
         }
+
+        .error-text {
+            color: #ff6b6b;
+            margin-top: 10px;
+            word-break: break-word;
+        }
+
+        .retry-btn {
+            margin-top: 14px;
+            padding: 10px 28px;
+            border: none;
+            border-radius: 8px;
+            background-color: #28a745;
+            color: #fff;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        .retry-btn:hover {
+            background-color: #219938;
+        }
     </style>
 </head>
 
@@ -107,6 +128,10 @@
             <div class="percent-text" id="percent-text">0%</div>
 
             <div class="loader" id="loader"></div>
+
+            <div class="error-text" id="error-text" style="display: none;"></div>
+            <button class="retry-btn" id="retry-btn" style="display: none;"
+                es-translation="Reintentar">Retry</button>
         </div>
     </center>
     <script>
@@ -135,8 +160,16 @@
                     const label = document.getElementById('file-label');
                     const bar = document.getElementById('download-progress');
                     const percentText = document.getElementById('percent-text');
+                    const errorText = document.getElementById('error-text');
+                    const retryBtn = document.getElementById('retry-btn');
 
                     let oldDataLabel = null;
+
+                    function showError(message) {
+                        errorText.textContent = message;
+                        errorText.style.display = 'block';
+                        retryBtn.style.display = 'inline-block';
+                    }
 
                     window.backendReceiver.onProgress((data) => {
                         if (oldDataLabel !== data.label) {
@@ -148,6 +181,30 @@
                         bar.value = data.percentage;
                         percentText.textContent = `${data.percentage}%`;
                     });
+
+                    window.backendReceiver.onDownloadError((data) => {
+                        showError(`Error: ${data.message}`);
+                    });
+
+                    retryBtn.addEventListener('click', () => {
+                        errorText.style.display = 'none';
+                        retryBtn.style.display = 'none';
+                        window.backendBridge.startToolsDownload();
+                    });
+
+                    // Safety net: if the download already finished (or was done
+                    // before this tab connected and no navigate event arrived),
+                    // go to the main UI as soon as the tools are ready.
+                    const poll = setInterval(() => {
+                        window.backendBridge.toolsStatus()
+                            .then((s) => {
+                                if (s && s.ready) {
+                                    clearInterval(poll);
+                                    window.location.href = '/index.html';
+                                }
+                            })
+                            .catch(() => { });
+                    }, 2000);
                 });
         });
     </script>
