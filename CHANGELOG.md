@@ -4,6 +4,43 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/). Every release is published
 with binaries built by GitHub Actions (see the release footer).
 
+## [0.1.3] - 2027-01-02
+
+### Fixed
+- **Preview streaming no longer cuts off after a few seconds**: the encoder
+  used to stall once the initial read burst was consumed and pause/resume
+  could not recover it. The stream client now has a watchdog that detects a
+  stalled feed, kicks the backend and respawns the encoder if needed, and the
+  backend pauses production only while its pause is intentional (a paused
+  player no longer looks like a dead viewer).
+- **Audio/video desync in the preview**: the encoder now resamples the audio
+  timeline continuously (`aresample=async=1:first_pts=0`), so audio no longer
+  drifts against video on long previews.
+- **Leaked/parallel ffmpeg encoders**: requesting a new start point on the
+  same video now reliably kills the previous encoder (the comparison that
+  decided this compared the wrong objects, leaving old ffmpeg processes
+  running and exhausting NVENC sessions — the source of the sporadic
+  `OpenEncodeSessionEx failed: incompatible client key` errors).
+- Concurrent stream requests for the same video are serialized with a spawn
+  lock: the second request now waits and reuses the already-started encoder
+  instead of spawning a duplicate.
+- Sessions of a video are only released when nobody is watching them.
+- Speed slider: the handle no longer renders twice (native thumb hidden and
+  replaced by a JS-positioned one) and snapping works from the keyboard too.
+
+### Changed
+- **Higher preview quality** (streaming is never stored to disk, so quality
+  wins over bitrate): `libx264` now uses `-preset veryfast -crf 19`,
+  `h264_nvenc` uses `-preset p5 -cq 19`, `h264_amf` runs in quality mode, and
+  audio is encoded at 320 kbps.
+- **Compressor UI polish**: redesigned processing-speed slider with live
+  gradient, custom dropdowns (including the new **Audio: Original** option,
+  which copies the source audio codec when the container supports it and
+  re-encodes otherwise), the "Original" audio bitrate is now **measured from
+  the real file** (packet sampling with ffprobe) instead of showing `N/A`,
+  fixed the double-pass dropdown and the preview-all click target, and
+  unified the palette of cards/controls.
+
 ## [0.1.2] - 2027-01-01
 
 ### Added

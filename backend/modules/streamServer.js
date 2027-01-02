@@ -27,14 +27,34 @@ export async function registerStream(videoPath) {
   try {
     console.log(`[StreamServer] Probing video info for: ${videoPath}`);
     const videoInfo = await getVideoInfo(videoPath);
+
+    // Reuse an existing session for the SAME file. Several players may watch
+    // the same video at once (e.g. "preview all" adds one player per format,
+    // all pointing at the source clip); re-registering used to release every
+    // previous session, SIGKILLing the ffmpeg under the players that were
+    // already streaming, which froze them right after their buffer ran out.
+    for (const existing of sessions.values()) {
+      if (existing.videoPath === videoPath) {
+        console.log(`[StreamServer] Reusing existing session ${existing.id} for ${videoPath}`);
+        return {
+          streamId: existing.id,
+          url: `http://localhost:${serverPort}/stream?id=${existing.id}`,
+          videoInfo
+        };
+      }
+    }
+
     const streamId = generateId();
 
-    // The player handles one video at a time: when a new one is registered,
-    // previous sessions no longer have a consumer. Before this change their
-    // processes died on the next request; now a live ffmpeg can stay frozen
-    // indefinitely (RAM/VRAM retention), so it is released right here.
+    // The player usually handles one video at a time: when a new one is
+    // registered, sessions without viewers no longer have a consumer and are
+    // released here (a live ffmpeg could otherwise stay frozen indefinitely,
+    // retaining RAM/VRAM). Sessions that still have attached viewers keep
+    // running: killing their producer would freeze players that are actively
+    // watching (e.g. side-by-side previews of different files).
     for (const [oldId, oldSession] of sessions) {
       if (oldId === streamId) continue;
+      if (oldSession.live && oldSession.live.viewers.size > 0) continue;
       if (oldSession.live) {
         try { oldSession.live.proc.kill('SIGKILL'); } catch (_) { }
         oldSession.live = null;
@@ -49,11 +69,13 @@ export async function registerStream(videoPath) {
     }
 
     sessions.set(streamId, {
+      id: streamId,
       videoPath,
       videoInfo,
       activeProcesses: new Set(),
       currentProcess: null,
-      requestVersion: 0
+      requestVersion: 0,
+      pendingSpawn: null
     });
 
     console.log(`[StreamServer] Registered stream: ${streamId} for ${videoPath}`);
@@ -152,20 +174,25 @@ function trySpawnEncoder(encoderName, videoPath, startSec, hasAudio) {
     // Video transcode setup (mandatory recode)
     args.push('-c:v', encoderName, '-pix_fmt', 'yuv420p', '-g', '30', '-threads', '4');
 
-    // Quality tuning per encoder
+    // Quality tuning per encoder. This stream is never stored on disk, so
+    // quality is preferred over bitrate cost (owner's call).
     if (encoderName === 'libx264') {
-      args.push('-preset', 'ultrafast', '-crf', '20', '-tune', 'zerolatency');
+      args.push('-preset', 'veryfast', '-crf', '19', '-tune', 'zerolatency');
     } else if (encoderName === 'h264_nvenc') {
-      args.push('-preset', 'p1', '-tune', 'ull', '-cq', '20', '-b:v', '0', '-maxrate', '0', '-bufsize', '0');
+      // p1 was the fastest/lowest-quality preset; p5 keeps realtime pace on
+      // modern GPUs while looking noticeably better.
+      args.push('-preset', 'p5', '-tune', 'ull', '-cq', '19', '-b:v', '0', '-maxrate', '0', '-bufsize', '0');
     } else if (encoderName === 'h264_amf') {
-      args.push('-usage', 'lowlatency', '-b:v', '0', '-maxrate', '0', '-bufsize', '0');
+      args.push('-quality', 'quality', '-usage', 'lowlatency', '-b:v', '0', '-maxrate', '0', '-bufsize', '0');
     } else {
-      args.push('-preset', 'ultrafast', '-crf', '20', '-tune', 'zerolatency');
+      args.push('-preset', 'veryfast', '-crf', '19', '-tune', 'zerolatency');
     }
 
-    // Audio setup (high-fidelity AAC or omit if no audio)
+    // Audio setup (high-fidelity AAC or omit if no audio). aresample=async=1
+    // continuously corrects A/V drift: without it the audio PTS slowly
+    // wandered away from the video PTS during long live transcodes.
     if (hasAudio) {
-      args.push('-c:a', 'aac', '-b:a', '320k');
+      args.push('-c:a', 'aac', '-b:a', '320k', '-af', 'aresample=async=1:first_pts=0');
     } else {
       args.push('-an');
     }
@@ -291,53 +318,77 @@ async function handleRequest(req, res) {
   // the full TTFB again, and the sum of reconnections was the initial
   // loading latency.
   let live = session.live;
-  const canReuse = !!(
-    live &&
-    live.startSec === startSec &&
-    !live.overflowed &&
-    live.proc &&
-    live.proc.exitCode === null &&
-    live.proc.signalCode === null
+  const isReusable = (l) => !!(
+    l &&
+    l.startSec === startSec &&
+    !l.overflowed &&
+    l.proc &&
+    l.proc.exitCode === null &&
+    l.proc.signalCode === null
   );
+  let canReuse = isReusable(live);
 
-  if (!canReuse) {
-    // Different point (seek) or dead process: drop the previous ffmpeg and its viewers.
-    if (live) {
-      for (const v of Array.from(live.viewers)) {
-        try { if (!v.writableEnded) v.end(); } catch (_) { }
-      }
-      try { live.proc.kill('SIGKILL'); } catch (_) { }
-      session.live = null;
-      live = null;
+  if (!canReuse && live) {
+    // Different point (seek) or dead process: detach the previous live's
+    // viewers. The previous ffmpeg itself is killed only AFTER the
+    // replacement spawned successfully, so a failed spawn never leaves the
+    // session without a producer.
+    for (const v of Array.from(live.viewers)) {
+      try { if (!v.writableEnded) v.end(); } catch (_) { }
     }
-    for (const stale of Array.from(session.activeProcesses)) {
-      try { stale.kill('SIGKILL'); } catch (_) { }
-    }
-    session.activeProcesses.clear();
-    session.currentProcess = null;
+    live.viewers.clear();
   }
 
-  console.log(`[StreamServer] Stream request for session ${streamId} at ${startSec}s (${canReuse ? 'reutilizando el ffmpeg vivo' : 'nuevo ffmpeg'})`);
+  console.log(`[StreamServer] Stream request for session ${streamId} at ${startSec}s (${canReuse ? 'reutilizando el ffmpeg vivo' : 'nuevo ffmpeg'}, pendingSpawn=${!!session.pendingSpawn})`);
 
   let bufferedChunks = [];
 
+  if (!canReuse) {
+    // Serialize spawns per session: the browser opens a probing connection
+    // and reconnects while the first request is still waiting for the encoder
+    // to start (~250ms). Without this lock the second request saw
+    // session.live === null, spawned a SECOND ffmpeg and overwrote
+    // session.live, so the first request's viewer stayed attached to an
+    // orphan process whose chunks were discarded: playback froze right after
+    // the initial burst and pause/resume targeted the wrong process.
+    while (session.pendingSpawn) {
+      try { await session.pendingSpawn; } catch (_) { }
+      live = session.live;
+      if (isReusable(live)) { canReuse = true; break; }
+      // A newer spawn may have started meanwhile (different start point):
+      // keep waiting for it instead of racing against it.
+    }
+  }
+
+  // The spawn-wait above may have produced a reusable producer; only spawn
+  // when there is really none (this used to fall through and spawn a
+  // redundant ffmpeg, SIGKILLing the one that had just been verified).
   if (!canReuse) {
     // Encoders to attempt in order of priority (GPU -> CPU fallback)
     const encoderCandidates = ['h264_nvenc', 'h264_amf', 'libx264'];
     let activeChild = null;
     let removeListenerFn = null;
 
-    for (const encoder of encoderCandidates) {
-      try {
-        const result = await trySpawnEncoder(encoder, videoPath, startSec, hasAudio);
-        activeChild = result.child;
-        bufferedChunks = result.stdoutChunks;
-        removeListenerFn = result.removeListener;
-        console.log(`[StreamServer] Successfully verified and started streaming using encoder: ${encoder}`);
-        break;
-      } catch (err) {
-        console.warn(`[StreamServer] Encoder ${encoder} failed verification: ${err.message}. Trying next candidate...`);
+    const spawnPromise = (async () => {
+      for (const encoder of encoderCandidates) {
+        try {
+          const result = await trySpawnEncoder(encoder, videoPath, startSec, hasAudio);
+          activeChild = result.child;
+          bufferedChunks = result.stdoutChunks;
+          removeListenerFn = result.removeListener;
+          console.log(`[StreamServer] Successfully verified and started streaming using encoder: ${encoder}`);
+          break;
+        } catch (err) {
+          console.warn(`[StreamServer] Encoder ${encoder} failed verification: ${err.message}. Trying next candidate...`);
+        }
       }
+    })();
+
+    session.pendingSpawn = spawnPromise;
+    try {
+      await spawnPromise;
+    } finally {
+      if (session.pendingSpawn === spawnPromise) session.pendingSpawn = null;
     }
 
     if (!activeChild) {
@@ -347,13 +398,27 @@ async function handleRequest(req, res) {
       return;
     }
 
-    // Remove the temporary spawning listener synchronously to avoid double-processing chunks
-    if (removeListenerFn) removeListenerFn();
-
-    // Add child to the session's set of active processes
+    // The replacement is alive: now release the previous producer(s).
+    // NOTE: `live` may already BE session.live (we waited on the spawn lock
+    // and the previous request finished registering its producer): compare
+    // PROCESSES, not objects, or the previous ffmpeg leaks and keeps
+    // consuming decoder/encoder resources in parallel.
+    if (live && live.proc !== activeChild) {
+      try { live.proc.kill('SIGKILL'); } catch (_) { }
+    }
+    for (const stale of Array.from(session.activeProcesses)) {
+      if (stale !== activeChild) {
+        try { stale.kill('SIGKILL'); } catch (_) { }
+      }
+    }
+    session.activeProcesses.clear();
     session.activeProcesses.add(activeChild);
     session.currentProcess = activeChild;
     activeChild.isSuspended = false;
+
+    // Remove the temporary spawning listener synchronously to avoid
+    // double-processing chunks
+    if (removeListenerFn) removeListenerFn();
 
     // Session cache: every byte produced by this ffmpeg for this start
     // point. When reconnecting to the same point they are replayed and the
@@ -433,7 +498,12 @@ async function handleRequest(req, res) {
   // Attach the viewer BEFORE replaying the cache: the replay is synchronous
   // and cannot interleave with 'data' events (Node is single-threaded), so
   // no chunk is lost between the replay and the live feed.
-  live.viewers.add(res);
+  // A connection aborted while its request was waiting for the encoder is
+  // already destroyed here: attaching it would leave a zombie viewer that
+  // always reports backpressure and can freeze production for everybody.
+  if (!res.writableEnded && !res.destroyed) {
+    live.viewers.add(res);
+  }
   if (live.chunks) {
     for (const chunk of live.chunks) {
       if (res.writableEnded || res.destroyed) break;
@@ -475,7 +545,6 @@ async function handleRequest(req, res) {
   };
   req.on('close', removeViewer);
   res.on('close', removeViewer);
-  res.on('error', removeViewer);
 
   } catch (e) {
     console.error("[StreamServer] handleRequest error:", e);

@@ -22,20 +22,28 @@ h3 {
 }
 
 
+/* Shared design language (matches the calculated-settings tiles):
+   cards #2b2b2b + #555 borders, controls #444, blue accent #4da3ff */
+
 .setting-group {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
-    justify-content: space-around;
+    gap: 10px;
     margin-bottom: 10px;
+    padding: 0 12px;
 
     box-sizing: border-box;
-    border: 1px solid #707070;
+    border: 1px solid #555;
     border-radius: 4px;
+    background-color: #2b2b2b;
     background-clip: padding-box;
-    /* evita que el fondo tape el borde en las esquinas */
-    /* clip to the border-radius shape so children don't show outside */
     overflow: hidden;
+    transition: border-color 0.15s ease;
+}
+
+.setting-group:hover {
+    border-color: #6a6a6a;
 }
 
 .setting-group.expandable {
@@ -43,27 +51,44 @@ h3 {
     flex-direction: column;
     border: none;
     overflow: visible !important;
+    background-color: transparent;
 }
 
 .setting-group.expandable > button {
-    background-color: transparent;
-    width: 40%;
+    width: 45%;
+    margin: 0 auto;
+    padding: 8px;
+    background-color: #2b2b2b;
+    color: #f4f4f4;
+    border: 1px solid #555;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.95em;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.setting-group.expandable > button:hover {
+    border-color: #6a6a6a;
+    background-color: #333;
 }
 
 .setting-group.expandable #advancedContent {
-    width: 80%;
+    width: 100%;
     overflow: visible !important;
 }
 
 .setting-group input[type="number"],
 .setting-group input[type="text"],
 .setting-group select {
-    margin: 0px 0;
+    margin: 6px 0;
     padding: 10px;
-    width: calc(100% - 24px);
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
     box-sizing: border-box;
-    background-color: #444 !important;
-    border: none;
+    background-color: #444;
+    border: 1px solid transparent;
+    border-radius: 3px;
     color: #f4f4f4;
     height: 39px;
     cursor: pointer;
@@ -71,7 +96,14 @@ h3 {
     -webkit-appearance: none;
     -moz-appearance: none;
     background-image: none;
-    border-radius: 0px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.setting-group input[type="number"]:focus,
+.setting-group input[type="text"]:focus,
+.setting-group select:focus {
+    outline: none;
+    border-color: #4da3ff;
 }
 
 .setting-group select option {
@@ -84,30 +116,34 @@ h3 {
 }
 
 .setting-group input[type="text"]:hover {
-    background-color: #5e5e5e
+    background-color: #4a4a4a
 }
 
 .setting-group input[type="number"]:hover,
 .setting-group select:hover {
-    background-color: #5f5f5f;
+    background-color: #4a4a4a;
 }
 
 
 .setting-group label {
     box-sizing: border-box;
     border: none !important;
-    background-color: #444;
-    color: #f4f4f4;
-    height: 39px;
-    width: max-content;
+    background-color: transparent;
+    color: #9a9a9a;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    width: 250px;
+    min-height: 39px;
     border-right: none;
-    white-space: nowrap;
-    padding-left: 5px;
-    padding-top: 10px;
+    padding: 6px 0 6px 5px;
+    font-size: 0.8em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
 }
 
 .setting-group-extense {
-    background-color: #444;
+    background-color: #2b2b2b;
     color: #f4f4f4;
     height: 39px;
     align-items: center;
@@ -115,7 +151,7 @@ h3 {
     display: flex;
 
     box-sizing: border-box;
-    border: 1px solid #707070;
+    border: 1px solid #555;
     border-radius: 4px;
     background-clip: padding-box;
 }
@@ -128,7 +164,7 @@ h3 {
 
 .setting-group-extense .middle-decor {
     height: 100%;
-    border: 1px solid #707070;
+    border: 1px solid #555;
     width: 0px;
 }
 
@@ -138,57 +174,49 @@ h3 {
 }
 
 .settings-dropdown-button {
-    width: 100%;
-    padding: 0px;
-    font-size: 16px;
-    cursor: pointer;
-    border: none;
-    border-radius: 0px !important;
-    transition: none;
-    margin: 0px 0;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
     padding: 10px;
-    width: calc(100% - 24px);
+    font-size: 13.3333px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 3px !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+    margin: 6px 0;
     box-sizing: border-box;
     background-color: #444;
-    border: none !important;
     color: #f4f4f4;
     height: 39px;
-    cursor: pointer;
     text-align: left;
-    font-size: 13.3333px;
 }
 
 .settings-dropdown-button:hover {
-    width: 100%;
-    padding: 0px;
-    font-size: 16px;
-    cursor: pointer;
-    border: none;
-    border-radius: 0px !important;
-    transition: none;
-    margin: 0px 0;
-    padding: 10px;
-    width: calc(100% - 24px);
-    box-sizing: border-box;
-    background-color: #5f5f5f;
-    border: none !important;
-    color: #f4f4f4;
-    height: 39px;
-    cursor: pointer;
-    font-size: 13.3333px;
+    background-color: #4a4a4a;
+}
 
+.settings-dropdown-button:focus {
+    outline: none;
+    border-color: #4da3ff;
 }
 
 
 .settings-dropdown-content {
-    margin-top: 340px;
+    /* Anchored to the bottom edge of its own row, so the list starts right
+       under the dropdown button. (It used to be offset with a magic
+       margin-top tuned for the old layout, which made it float far below
+       the button.) */
+    top: 100%;
+    margin-top: 2px;
 
     position: absolute;
-    background-color: #444444;
+    background-color: #2b2b2b;
     width: 100%;
     max-height: 300px;
     overflow-y: auto;
-    border: 1px solid #707070;
+    border: 1px solid #555;
+    border-radius: 4px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
     z-index: 1000;
 }
 
@@ -204,7 +232,137 @@ h3 {
 }
 
 .settings-dropdown-content .option:hover {
-    background-color: #606060;
+    background-color: #3a3a3a;
+}
+
+/* Option that cannot be picked right now (e.g. "Original" audio when the
+   target container does not accept the source audio codec): grayed out,
+   unclickable, with the reason shown inline next to the label. */
+.settings-dropdown-content .option.disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+.audio-warn {
+    color: #ff7a4d;
+    font-size: 0.85em;
+    margin-left: 6px;
+}
+
+/* Processing speed: single slider, reference style: pill track with
+   gradient fill and a big round thumb (fill % set from JS) */
+.speed-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    height: 39px;
+    margin: 6px 0;
+    min-width: 0;
+}
+
+.speed-slider {
+    flex: 1;
+    min-width: 60px;
+    height: 12px;
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: 999px;
+    background-color: #3a3a3a;
+    /* The fill (image + size) is painted from JS: a solid color that depends
+       on the mode zone, revealed by background-size. The visible thumb is the
+       .speed-thumb element next to this input (positioned per frame from
+       compressor.js); the native thumbs below stay invisible ONLY as the
+       drag/keyboard hit area. */
+    background-repeat: no-repeat;
+    background-size: 0% 100%;
+    cursor: grab;
+}
+
+.speed-slider:active {
+    cursor: grabbing;
+}
+
+.speed-slider:focus {
+    outline: none;
+}
+
+.speed-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    opacity: 0;
+    border: none;
+}
+
+.speed-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    opacity: 0;
+    border: none;
+}
+
+/* Visible thumb drawn by JS: writing a new `left` retargets the CSS
+   transition, so it glides between the codec's real stop values even while
+   the user keeps dragging (each event retargets mid-flight, no lag). */
+.speed-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    transform: translateY(-50%);
+    pointer-events: none;
+    z-index: 1;
+    transition:
+        left 110ms cubic-bezier(0.3, 0.7, 0.4, 1),
+        background-color 160ms linear;
+    /* left + background color are set from JS (compressor.js) */
+}
+
+/* Colored fill of the track, drawn by JS over the slider (same geometry).
+   SOLID color set from JS: it is interpolated from the position on the track
+   (speedColorAt in compressor.js), so every position has its own color.
+   Width + color animate with the same timing as the dot, so both move as
+   one piece. */
+.speed-fill {
+    position: absolute;
+    left: 0;
+    width: 0;
+    border-radius: 999px;
+    pointer-events: none;
+    z-index: 0;
+    transition:
+        width 110ms cubic-bezier(0.3, 0.7, 0.4, 1),
+        background-color 160ms linear;
+    /* left / top / height / width / background come from JS (compressor.js) */
+}
+
+.speed-slider:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Dynamic name + explanation of the current slider position */
+.balance-caption {
+    margin: -3px 0 10px;
+    padding: 0 14px;
+    font-size: 0.75em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #9a9a9a;
+}
+
+.balance-caption b {
+    font-weight: bold;
+    color: #4da3ff;
 }
 
 .format {
@@ -379,11 +537,12 @@ button:hover {
 
 
 .input-container {
-    border: 2px solid #6b6b6b;
+    border: 1px solid #555;
     border-radius: 4px;
     padding: 0px;
     margin: 10px 0;
-    background-color: #444;
+    background-color: #2b2b2b;
+    overflow: hidden;
 }
 
 #videoInput {
@@ -393,7 +552,7 @@ button:hover {
     cursor: pointer;
     width: 100%;
     height: 50px;
-    background-color: #444;
+    background-color: transparent;
     border-radius: 4px;
     display: flex;
     justify-content: center;
@@ -402,6 +561,11 @@ button:hover {
     box-sizing: border-box;
     font-size: 14px;
     color: #f4f4f4;
+    transition: background-color 0.15s ease;
+}
+
+#videoInput:hover {
+    background-color: #333;
 }
 
 #videoInput .button {
@@ -501,6 +665,10 @@ video {
 #infoDiv p {
     margin-top: 0px;
     margin-bottom: 10px;
+    font-size: 0.8em;
+    color: #9a9a9a;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
 }
 
 
@@ -605,17 +773,62 @@ hr {
     color: #686a6e;
 }
 
-.settings-summary p {
-    margin: 0px;
-    margin-bottom: 4px;
+/* Calculated settings: compact grid of stat tiles instead of a long list */
+.settings-summary {
+    box-sizing: border-box;
+    width: 90%;
+    margin: 0 auto 14px;
+    padding: 12px 14px 14px;
+    border: 1px solid #707070;
+    border-radius: 4px;
+    background-color: #2b2b2b;
+    text-align: left;
 }
 
-.settings-summary h2 {
-    margin-top: 20px;
-    margin-bottom: 1px;
+.settings-summary h3 {
+    margin: 0 0 10px;
+    font-size: 0.85em;
+    font-weight: normal;
+    color: #9a9a9a;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.summary-grid {
+    display: grid;
+    /* fills the row with as many tiles as fit; wraps on small windows */
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+}
+
+.summary-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid #555;
+    border-radius: 4px;
+    background-color: #444;
+}
+
+.summary-label {
+    font-size: 0.72em;
+    color: #9a9a9a;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.summary-value {
+    font-size: 0.95em;
+    color: #f4f4f4;
+    word-break: break-word;
 }
 
 .dynamic-value {
     font-weight: bold;
-    color: #007bff;
+    color: #4da3ff;
 }

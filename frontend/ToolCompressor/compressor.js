@@ -67,9 +67,326 @@ document.addEventListener("DOMContentLoaded", () => {
 let videoInfo = null;
 let currentResult = null;
 let publicUserSettings = null;
+// When the format dropdown is on Auto, the backend picks the real format from
+// the video bitrate (AUTO_FORMAT_BY_BITRATE). The response of every settings
+// calculation tells us which one it picked, so the speed slider can preview
+// the values of THAT codec instead of assuming x264.
+let lastAutoFormat = null;
+
+// --- Processing speed control (quality/speed balance slider) -----------------
+// The slider snaps to the real speed values the selected codec offers: the
+// exact numbers the backend passes to ffmpeg (x264/x265 "-preset", VP9/aom
+// "-cpu-used", SVT-AV1 "-preset", NVENC "-preset pN"). The leftmost position
+// (-1) is Auto: the backend picks a speed from the target bitrate.
+const speedSlider = document.getElementById('processingSpeed');
+const speedRec = document.getElementById('speedRecomendation');
+
+// Short explanation for each zone of the balance (shared by all codecs)
+function speedZoneDesc(pct) {
+    if (pct <= 8) return 'Prioriza la calidad al máximo; proceso muy lento';
+    if (pct <= 25) return 'Muy buena calidad; proceso lento';
+    if (pct <= 42) return 'Buena calidad manteniendo buena velocidad';
+    if (pct <= 58) return 'Equilibrio recomendado entre calidad y velocidad';
+    if (pct <= 75) return 'Proceso rápido; calidad ligeramente menor';
+    if (pct <= 92) return 'Prioriza la velocidad; calidad menor';
+    return 'La compresión más rápida; la calidad se reduce';
+}
+
+// Stop tables: each entry pairs the percentage sent to the backend with the
+// exact value the backend will use at that percentage, so the label always
+// shows the real number the codec will receive.
+const SPEED_STOPS = {
+    // libx264 / libx265: -preset veryslow..ultrafast — left = best quality
+    // (slowest), right = fastest, same direction as every other codec
+    x264: ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast', 'superfast', 'ultrafast']
+        .map((p, i) => ({ pct: Math.round(i * 100 / 8), label: p })),
+    // libvpx-vp9: -cpu-used 0..5 (0 also switches -quality to "best")
+    vp9: [0, 1, 2, 3, 4, 5].map(v => ({ pct: v * 20, label: `${v}` })),
+    // libaom-av1: -cpu-used 0..8
+    aom: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(v => ({ pct: Math.round(v * 100 / 8), label: `${v}` })),
+    // libsvtav1: -preset 2..12; the backend bumps 0% to 9% because presets
+    // 0-1 take absurd amounts of time, so the slowest usable preset is 3
+    svt: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((v, i) => ({ pct: i === 0 ? 0 : 10 + i * 10, label: `${v}` })),
+    // hevc_nvenc / av1_nvenc: -preset p1..p7
+    nvenc: [1, 2, 3, 4, 5, 6, 7].map(p => ({ pct: Math.round((p - 1) * 100 / 6), label: `p${p}` })),
+    // av1_qsv: -preset veryslow..veryfast (7 steps, x264-style names)
+    qsv: ['veryslow', 'slower', 'slow', 'medium', 'fast', 'faster', 'veryfast']
+        .map((p, i) => ({ pct: Math.round(i * 100 / 6), label: p })),
+    // av1_amf: -quality quality|balanced|speed (3 levels)
+    amf: ['quality', 'balanced', 'speed'].map((p, i) => ({ pct: i * 50, label: p })),
+};
+
+// Which stop table applies to the selected format. null = the format has no
+// speed parameter at all (fixed GPU pipeline), so the slider cannot affect it.
+function speedStopsForFormat(format) {
+    switch (format) {
+        case 'mp4':
+        case 'mp4Hevc':
+            return SPEED_STOPS.x264;
+        case 'webm':
+            return SPEED_STOPS.vp9;
+        case 'webmAv1':
+        case 'av1':
+            return SPEED_STOPS.aom;
+        case 'webmSVT-Av1':
+            return SPEED_STOPS.svt;
+        case 'mp4HevcNVIDIA':
+            return SPEED_STOPS.nvenc;
+        case 'webmAv1NVIDIA':
+            return SPEED_STOPS.nvenc;
+        case 'webmAv1Intel':
+            return SPEED_STOPS.qsv;
+        case 'webmAv1AMD':
+            return SPEED_STOPS.amf;
+        default:
+            // No format chosen yet (the backend picks one automatically):
+            // preview with the x264/x265 table, the most common case.
+            return SPEED_STOPS.x264;
+    }
+}
+
+function nearestStop(stops, pct) {
+    let best = stops[0];
+    for (const s of stops) {
+        if (Math.abs(s.pct - pct) < Math.abs(best.pct - pct)) best = s;
+    }
+    return best;
+}
+
+function currentSpeedStops() {
+    // Explicit format first; otherwise the format the backend picked on the
+    // last calculation while the dropdown is on Auto (before any calculation
+    // there is nothing to go on: x264 is the most common case).
+    return speedStopsForFormat(getSelectedFormatValue() || lastAutoFormat);
+}
+
+// Fill + dot color: SOLID color (no gradient painted), but CHOSEN by
+// continuous interpolation between the reference colors below according to
+// the exact position on the track. The stops mirror the tiers of the balance
+// description (cool blues = quality side, violet = balance, warm oranges/reds
+// = speed side); every position gets its own interpolated color, so no two
+// positions share the same color. The dot uses the same sampled color, so it
+// always matches the fill it sits on.
+const SPEED_GRADIENT = [
+    { at: 0,   color: [0x3d, 0x6b, 0xff] }, // azul intenso — calidad máxima
+    { at: 16,  color: [0x4d, 0xa3, 0xff] }, // azul — muy buena calidad
+    { at: 33,  color: [0x55, 0xe0, 0xff] }, // cian — buena calidad
+    { at: 50,  color: [0xa8, 0x6b, 0xff] }, // violeta — equilibrio
+    { at: 66,  color: [0xff, 0xb1, 0x4d] }, // ámbar — proceso rápido
+    { at: 83,  color: [0xff, 0x7a, 0x4d] }, // naranja — prioriza velocidad
+    { at: 100, color: [0xff, 0x4d, 0x4d] }, // rojo — máxima velocidad
+];
+
+// Interpolated solid color at track percentage `pct` (0..100): linear blend
+// of the two reference colors around it.
+function speedColorAt(pct) {
+    const stops = SPEED_GRADIENT;
+    if (pct <= stops[0].at) return stops[0].color;
+    for (let i = 1; i < stops.length; i++) {
+        if (pct <= stops[i].at) {
+            const a = stops[i - 1];
+            const b = stops[i];
+            const t = (pct - a.at) / (b.at - a.at);
+            return a.color.map((v, j) => Math.round(v + (b.color[j] - v) * t));
+        }
+    }
+    return stops[stops.length - 1].color;
+}
+
+function showSpeedStop(stop) {
+    const desc = speedZoneDesc(stop.pct);
+    speedRec.innerHTML = `<b>${stop.label}</b> — ${desc}`;
+    speedSlider.title = `${stop.label} — ${desc}`;
+}
+
+// Visible thumb + fill: the native input thumb is invisible (styles.css) and
+// only acts as the drag/keyboard hit area; the dot and the colored fill are
+// separate absolutely-positioned elements drawn over the track. They are
+// POSITIONED from JS but ANIMATED by CSS transitions: every new left/width
+// simply retargets the running transition, so the movement stays smooth no
+// matter how fast the events arrive — no rAF loop, no lag, no fight with the
+// native drag.
+const speedDot = document.getElementById('speedThumb');
+const speedFill = document.getElementById('speedFill');
+const speedControl = speedSlider.parentElement;
+const SPEED_THUMB_W = 22;
+
+// Position dot + fill for slider value `raw` (-1 = Auto: no dot, empty
+// track). The slider runs -1..100, so the travel fraction of a value is
+// (raw + 1) / 101. Both take the SOLID interpolated color at this exact
+// position; the CSS transitions animate width and color between stops.
+function placeSpeedDot(raw) {
+    const rect = speedSlider.getBoundingClientRect();
+    const ctrl = speedControl.getBoundingClientRect();
+    const base = rect.left - ctrl.left;
+    const travel = rect.width - SPEED_THUMB_W;
+    const frac = (raw + 1) / 101;
+
+    if (raw < 0) {
+        speedDot.style.display = 'none';
+        speedFill.style.width = '0px';
+        return;
+    }
+
+    speedDot.style.display = 'block';
+    const c = speedColorAt(frac * 100);
+    const rgb = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+    // Center of the thumb for this value; the fill stops at that center.
+    const center = base + SPEED_THUMB_W / 2 + frac * travel;
+
+    speedDot.style.left = `${center - SPEED_THUMB_W / 2}px`;
+    speedDot.style.background = rgb;
+
+    speedFill.style.left = `${base}px`;
+    speedFill.style.top = `${rect.top - ctrl.top}px`;
+    speedFill.style.height = `${rect.height}px`;
+    speedFill.style.width = `${center - base}px`;
+    speedFill.style.background = rgb;
+}
+
+function refreshSpeedLabel() {
+    const raw = Number(speedSlider.value);
+
+    // Auto: empty track, no dot
+    if (raw < 0) {
+        speedSlider.disabled = false;
+        placeSpeedDot(raw);
+        const desc = 'El backend elige la velocidad según el bitrate objetivo';
+        speedRec.innerHTML = `<b>Auto</b> — ${desc}`;
+        speedSlider.title = `Auto — ${desc}`;
+        return;
+    }
+
+    const stops = currentSpeedStops();
+
+    // Formats without a speed parameter (kept as a safety fallback)
+    if (!stops) {
+        speedSlider.disabled = true;
+        placeSpeedDot(-1);
+        const note = 'Este formato no tiene ajuste de velocidad';
+        speedRec.innerHTML = `<b>GPU</b> — ${note}`;
+        speedSlider.title = note;
+        return;
+    }
+
+    speedSlider.disabled = false;
+
+    // Snap: the value only ever rests on real codec values
+    const stop = nearestStop(stops, raw);
+    if (stop.pct !== raw) speedSlider.value = stop.pct;
+    placeSpeedDot(stop.pct);
+    showSpeedStop(stop);
+}
+
+// Live behavior of the slider:
+// - Snapping is ALWAYS on, INCLUDING while holding: on every pointer update
+//   ('input') the value is forced SYNCHRONOUSLY to the nearest codec stop.
+//   Event handlers run before the browser paints, so the underlying value is
+//   only ever a real codec value.
+// - The VISIBLE dot + fill then glide to that stop via CSS transitions
+//   (placeSpeedDot only writes the target; the transition does the rest and
+//   retargets mid-flight if the value changes again).
+// - The caption text updates in the same handler, so it always shows the
+//   value being dragged through.
+// - Release ('change') re-asserts the exact stop; the generic
+//   '.settings-input' change listener attached later reads this value and
+//   sends it to the backend.
+speedSlider.addEventListener('input', () => {
+    const raw = Number(speedSlider.value);
+    const stops = currentSpeedStops();
+    if (raw < 0 || !stops) {
+        refreshSpeedLabel();
+        return;
+    }
+    const stop = nearestStop(stops, raw);
+    if (stop.pct !== raw) speedSlider.value = stop.pct;
+    showSpeedStop(stop);
+    placeSpeedDot(stop.pct);
+});
+speedSlider.addEventListener('change', refreshSpeedLabel);
+// Keep the dot aligned when the layout changes under us
+window.addEventListener('resize', refreshSpeedLabel);
+refreshSpeedLabel();
+refreshAudioOriginalOption();
+
+// Returns null at the Auto position (the backend picks a speed from the bitrate)
+function getProcessingSpeedSetting() {
+    const value = Number(speedSlider.value);
+    return value < 0 ? null : value;
+}
+
 // Get the selected value
 function getSelectedFormatValue() {
     return document.getElementById('formatValue').getAttribute('value') || null;
+}
+
+// Get the selected audio quality ('auto' | 'normal' | 'medium' | 'high' |
+// 'original') from the custom dropdown button.
+function getSelectedAudioQuality() {
+    return document.getElementById('audioQualityValue').getAttribute('value') || 'auto';
+}
+
+// Which source audio codecs each container accepts when keeping the original
+// audio track untouched (-c:a copy). null = any codec. Keep in sync with
+// AUDIO_COPY_CONTAINER in backend/modules/compressor/compressor.js.
+const AUDIO_COPY_CONTAINER = {
+    mp4: ['aac', 'mp3', 'ac3', 'eac3', 'alac', 'flac'],
+    webm: ['opus', 'vorbis'],
+    mkv: null,
+};
+
+const CONTAINER_NAMES = { mp4: 'MP4', webm: 'WebM', mkv: 'MKV' };
+
+function containerForFormat(fmt) {
+    if (!fmt) return null;
+    if (fmt.startsWith('mp4')) return 'mp4';
+    if (fmt.startsWith('webm')) return 'webm';
+    if (fmt === 'av1') return 'mkv';
+    return null;
+}
+
+// Update the "Original" audio option: it becomes disabled (with the reason
+// shown next to it) when the target container cannot hold the source audio
+// codec — e.g. MP4 with an Opus source — and falls back to Auto if it was
+// selected when that happened.
+function refreshAudioOriginalOption() {
+    const opt = document.getElementById('audioOriginalOption');
+    const warn = document.getElementById('audioOriginalWarn');
+    if (!opt || !warn) return;
+
+    const container = containerForFormat(getSelectedFormatValue() || lastAutoFormat);
+    const allowed = container ? AUDIO_COPY_CONTAINER[container] : null;
+    const src = ((videoInfo && videoInfo.audioCodec) || '').toLowerCase();
+
+    let ok = true;
+    let reason = '';
+    if (container && allowed !== null && videoInfo) {
+        if (!videoInfo.hasAudio || !src) {
+            ok = false;
+            reason = `${CONTAINER_NAMES[container]}: el video no tiene pista de audio`;
+        } else if (!allowed.includes(src)) {
+            ok = false;
+            reason = `${CONTAINER_NAMES[container]} no admite audio ${src.toUpperCase()} original`;
+        }
+    }
+
+    opt.classList.toggle('disabled', !ok);
+    warn.style.display = ok ? 'none' : 'inline';
+    warn.textContent = ok ? '' : `⚠ ${reason}`;
+
+    if (!ok && getSelectedAudioQuality() === 'original') {
+        setAudioQuality('auto');
+    }
+}
+
+// Select an audio quality programmatically: sets the button's value and label
+// from the matching dropdown option.
+function setAudioQuality(value) {
+    const button = document.getElementById('audioQualityValue');
+    const opt = document.querySelector(`#audioQualityContent .option[value="${value}"]`);
+    if (!button || !opt) return;
+    button.setAttribute('value', value);
+    button.innerHTML = opt.innerHTML;
 }
 
 async function updateSettings() {
@@ -77,15 +394,20 @@ async function updateSettings() {
         // Get the current values
         const objectiveMB = parseInt(document.getElementById('objectiveMB').value);
         const cutRange = document.getElementById('cutRange').value;
-        const processingSpeed = document.getElementById('processingSpeed').value;
+        const processingSpeed = getProcessingSpeedSetting();
         const resolution = document.getElementById('resolution').value;
-        const audioQuality = document.getElementById('audioQuality').value;
+        const audioQuality = getSelectedAudioQuality();
         let audioPriority, audioStereo;
 
         if (audioQuality === 'auto') {
             const sourceAudioBitrate = (videoInfo.audioBitrate || 0) / 1000;
             audioStereo = sourceAudioBitrate >= 64;
             audioPriority = false;
+        } else if (audioQuality === 'original') {
+            // Values irrelevant when the track is copied untouched, but the
+            // backend contract expects them
+            audioPriority = false;
+            audioStereo = true;
         } else {
             audioPriority = audioQuality === 'high';
             audioStereo = audioQuality === 'medium' || audioQuality === 'high';
@@ -93,21 +415,18 @@ async function updateSettings() {
         const format = getSelectedFormatValue();
         const doublePass = document.getElementById('doublePass').value;
 
-        // Update the recommendations
-        const bitrateRec = document.getElementById('bitrateRecomendation');
-        const resolutionRec = document.getElementById('resolutionRecomendation');
-
         // Compute dynamic values (simulated)
 
         const userSettings = {
             objectiveMB: objectiveMB,
             cutRange: cutRange,
-            processingSpeed: processingSpeed === "auto" ? null : processingSpeed,
+            processingSpeed: processingSpeed,
             resolution: resolution === "auto" ? null : resolution,
             audioIsPriority: audioPriority,
             audioIsStereo: audioStereo,
+            audioIsOriginal: audioQuality === 'original',
             outputFormat: format, // 'webm' | 'mp4' | 'hevc' | 'av1'
-            doublePass: doublePass // 'disabled' | 'si' | 'auto'
+            doublePass: doublePass // 'disabled' | 'si' ('auto' is still accepted by the backend)
         };
 
         publicUserSettings = userSettings;
@@ -116,6 +435,14 @@ async function updateSettings() {
         currentResult = result;
         console.log(result);
         const resultSettings = result.settings
+
+        // Remember the backend's auto format choice so the speed slider can
+        // preview the real codec's values (only while no format is picked)
+        if (!getSelectedFormatValue()) lastAutoFormat = resultSettings.outputFormat;
+        // Re-snap the slider to the values of the (possibly new) codec
+        refreshSpeedLabel();
+        // Re-check whether this container accepts the original audio
+        refreshAudioOriginalOption();
 
 
         // Update the UI
@@ -134,19 +461,40 @@ async function updateSettings() {
         const codecLabel = format ? codecDisplay : codecDisplay + ' (auto)';
         document.getElementById('calcCodec').textContent = codecLabel;
         document.getElementById('calcVideoBitrate').textContent = resultSettings.videoBitrate;
-        document.getElementById('calcAudioBitrate').textContent = resultSettings.audioBitrate;
-        document.getElementById('calcAudioChannels').textContent = audioStereo ? 'Stereo' : 'Mono';
+        // When the audio track is copied untouched, show the source's real
+        // bitrate (the copy keeps it and the video budget subtracts it). If
+        // the probe could not read it, show a dash instead of the backend's
+        // 128 kbps fallback, which would be a made-up number here.
+        if (resultSettings.audioOriginal) {
+            const sourceKbps = Math.round((videoInfo.audioBitrate || 0) / 1000);
+            document.getElementById('calcAudioBitrate').textContent = sourceKbps > 0 ? sourceKbps : '-';
+        } else {
+            document.getElementById('calcAudioBitrate').textContent = resultSettings.audioBitrate;
+        }
+        document.getElementById('calcAudioChannels').textContent = resultSettings.audioOriginal
+            ? 'Original'
+            : (audioStereo ? 'Stereo' : 'Mono');
         document.getElementById('calcResolution').textContent = resultSettings.resolution;
         document.getElementById('calcSegments').textContent = resultSettings.numSegments;
-        document.getElementById('calcProcessingSpeed').textContent = resultSettings.processingSpeed;
+        const calcSpeedEl = document.getElementById('calcProcessingSpeed');
+        if (getProcessingSpeedSetting() === null) {
+            // Auto speed: show the REAL value the chosen codec will use
+            // (e.g. "Auto · 3" for SVT-AV1 preset 3), not the internal %.
+            const stops = speedStopsForFormat(resultSettings.outputFormat);
+            const stop = stops ? nearestStop(stops, resultSettings.processingSpeed) : null;
+            calcSpeedEl.textContent = stop ? `Auto · ${stop.label}` : `Auto · ${resultSettings.processingSpeed}%`;
+        } else {
+            // Show the real value the codec will use (e.g. "slow", "p4")
+            const stops = speedStopsForFormat(resultSettings.outputFormat);
+            const stop = stops ? nearestStop(stops, resultSettings.processingSpeed) : null;
+            calcSpeedEl.textContent = stop ? stop.label : `${resultSettings.processingSpeed}%`;
+        }
 
         // Display double pass
         const calcDoublePassEl = document.getElementById('calcDoublePass');
         const doublePassEl = document.getElementById('doublePass');
         const calculatedDoublePass = resultSettings.doublePass;
-        if (doublePassEl.value === 'auto') {
-            calcDoublePassEl.textContent = calculatedDoublePass ? 'Calculado: Sí' : 'Calculado: No';
-        } else if (doublePassEl.value === 'si') {
+        if (doublePassEl.value === 'si') {
             calcDoublePassEl.textContent = calculatedDoublePass ? 'Sí' : 'No (incompatible)';
         } else {
             calcDoublePassEl.textContent = 'No';
@@ -722,11 +1070,18 @@ async function previewAllFormats(videoInfo) {
 
 
 // Event for the "PREVIEW ALL FORMATS" button
-document.getElementById('previewAll').addEventListener('click', async () => {
+// PREVIEW ALL FORMATS row. This is a .option inside the formats dropdown but
+// it must NOT go through the generic option handler: both listeners used to
+// fire on the same click — one starting the previews and the other overwriting
+// the UI with a normal calculation — so it "worked sometimes". Attached to the
+// whole row so clicking anywhere in it works, and it closes the dropdown.
+const previewAllOption = document.getElementById('previewAll').closest('.option');
+previewAllOption.addEventListener('click', async () => {
     if (!videoInfo) {
         alert(getTranslatedMessage("videoInputMissing"));
         return;
     }
+    document.querySelector('.settings-dropdown-content:not(#audioQualityContent)').style.display = 'none';
     await previewAllFormats(videoInfo);
 });
 
@@ -748,24 +1103,50 @@ document.getElementById('previewAll').addEventListener('click', async () => {
 
 
 document.addEventListener('DOMContentLoaded', () => {
-    const dropdownButton = document.querySelector('.settings-dropdown-button');
-    const dropdownContent = document.querySelector('.settings-dropdown-content');
+    // Formats dropdown
+    const dropdownButton = document.getElementById('formatValue');
+    const dropdownContent = document.querySelector('.settings-dropdown-content:not(#audioQualityContent)');
 
     dropdownButton.addEventListener('click', () => {
         dropdownContent.style.display = dropdownContent.style.display === 'block' ? 'none' : 'block';
     });
 
+    // Audio quality dropdown (custom, like the formats one: it needs a
+    // disable-with-warning state that a native <select> cannot show)
+    const audioButton = document.getElementById('audioQualityValue');
+    const audioContent = document.getElementById('audioQualityContent');
+    audioButton.addEventListener('click', () => {
+        audioContent.style.display = audioContent.style.display === 'block' ? 'none' : 'block';
+    });
+
     document.addEventListener('click', (e) => {
         if (!e.target.closest('.settings-dropdown')) {
             dropdownContent.style.display = 'none';
+            audioContent.style.display = 'none';
         }
     });
 
     document.querySelectorAll('.settings-dropdown-content .option').forEach(opt => {
+        if (opt.closest('#audioQualityContent')) return; // has its own handler below
+        if (opt.querySelector('#previewAll')) return;    // has its own handler below
         opt.addEventListener('click', () => {
             dropdownButton.innerHTML = opt.innerHTML;
             dropdownContent.style.display = 'none';
             document.getElementById('formatValue').setAttribute('value', opt.getAttribute("value"));
+            updateSettings();
+            // Re-snap the speed slider to the values the new codec offers,
+            // and re-check whether the container accepts the original audio
+            refreshSpeedLabel();
+            refreshAudioOriginalOption();
+        });
+    });
+
+    audioContent.querySelectorAll('.option').forEach(opt => {
+        opt.addEventListener('click', () => {
+            if (opt.classList.contains('disabled')) return;
+            audioButton.setAttribute('value', opt.getAttribute('value'));
+            audioButton.innerHTML = opt.innerHTML;
+            audioContent.style.display = 'none';
             updateSettings();
         });
     });

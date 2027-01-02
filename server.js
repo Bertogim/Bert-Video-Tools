@@ -403,6 +403,8 @@ async function main() {
   // In SEA mode there is no assets/ folder on disk: the PNG comes from the
   // embedded map and the .ico (which the Windows tray needs on disk) is
   // extracted once to the data folder.
+  const url = `http://localhost:${chosen}`;
+
   // Open the UI in the browser. A fresh instance always does it: without
   // this, the first launch only left the server + tray running and the user
   // had to start the program a second time to see the window.
@@ -425,7 +427,6 @@ async function main() {
       iconIcoPath = SEA_ICO;
     } catch { /* sin .ico: el tray de Windows arranca sin icono */ }
   }
-  const url = `http://localhost:${chosen}`;
   startTray({
     port: chosen,
     url,

@@ -44,7 +44,6 @@
         <div class="setting-group" id="objectiveMBbox">
             <label es-translation="Tamaño objetivo (MB):">Target size (MB):</label>
             <input type="number" id="objectiveMB" step=".01" min="0" value="" class="settings-input">
-            <span id="bitrateRecomendation" class="recomendation"></span>
         </div>
         <div class="setting-group">
             <label es-translation="Recorte (HH:MM:SS-HH:MM:SS):">Cut range (HH:MM:SS-HH:MM:SS):</label>
@@ -54,28 +53,43 @@
 
         <div class="setting-group">
             <label es-translation="Velocidad de procesamiento:">Processing speed:</label>
-            <select id="processingSpeed" class="settings-input">
-                <option value="auto" es-translation="Automática">Auto</option>
-                <option value="1" es-translation="Máxima calidad (lento)">Best quality (slow)</option>
-                <option value="2" es-translation="Balanceado">Balanced</option>
-                <option value="3" es-translation="Rápido">Fast</option>
-                <option value="4" es-translation="Muy rápido">Very fast</option>
-            </select>
+            <div class="speed-control">
+                <input type="range" id="processingSpeed" class="settings-input speed-slider" min="-1" max="100"
+                    step="1" value="50" aria-label="Balance de procesamiento">
+                <div class="speed-fill" id="speedFill"></div>
+                <div class="speed-thumb" id="speedThumb"></div>
+            </div>
         </div>
+        <div class="balance-caption"><span id="speedRecomendation"></span></div>
 
         <div class="setting-group expandable" >
             <button class="settings-input" id="advancedToggle">
                 ▶ <span es-translation="Opciones avanzadas">Advanced options</span>
             </button>
             <div id="advancedContent" style="display: none;">
-                <div class="setting-group">
+                <div class="setting-group settings-dropdown">
                     <label es-translation="Calidad de audio:">Audio quality:</label>
-                    <select id="audioQuality" class="settings-input">
-                        <option value="auto" es-translation="Automática">Auto</option>
-                        <option value="normal" es-translation="Normal (Mono)">Normal (Mono)</option>
-                        <option value="medium" es-translation="Media (Estéreo)">Medium (Stereo)</option>
-                        <option value="high" es-translation="Alta (Estéreo)">High (Stereo)</option>
-                    </select>
+
+                    <button class="settings-input settings-dropdown-button" id="audioQualityValue"
+                        value="auto">Automática</button>
+                    <div class="settings-dropdown-content" id="audioQualityContent" style="display: none;">
+                        <div class="option" value="auto">
+                            <span es-translation="Automática">Auto</span>
+                        </div>
+                        <div class="option" value="normal">
+                            <span es-translation="Normal (Mono)">Normal (Mono)</span>
+                        </div>
+                        <div class="option" value="medium">
+                            <span es-translation="Media (Estéreo)">Medium (Stereo)</span>
+                        </div>
+                        <div class="option" value="high">
+                            <span es-translation="Alta (Estéreo)">High (Stereo)</span>
+                        </div>
+                        <div class="option" value="original" id="audioOriginalOption">
+                            <span es-translation="Original (sin recodificar)">Original (not re-encoded)</span>
+                            <span class="audio-warn" id="audioOriginalWarn" style="display: none;"></span>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="setting-group">
@@ -90,7 +104,6 @@
                         <option value="1440">1440p</option>
                         <option value="2160" es-translation="4K (2160p)">4K (2160p)</option>
                     </select>
-                    <span id="resolutionRecomendation" class="recomendation"></span>
                 </div>
 
                 <div class="setting-group settings-dropdown">
@@ -162,37 +175,48 @@
                     <select id="doublePass" class="settings-input">
                         <option value="disabled" es-translation="Desactivado" selected>Disabled</option>
                         <option value="si" es-translation="Sí">Yes</option>
-                        <option value="auto" es-translation="Automático">Auto</option>
                     </select>
-                    <span id="doublePassRecomendation" class="recomendation"></span>
                 </div>
             </div>
         </div>
 
         <div class="settings-summary">
             <h3 es-translation="Configuración Calculada:">Calculated Settings:</h3>
-            <p><span es-translation="Codec:">Codec:</span> <span id="calcCodec"
-                    class="dynamic-value">-</span>
-            </p>
-            <p><span es-translation="Bitrate del video:">Video bitrate:</span> <span id="calcVideoBitrate"
-                    class="dynamic-value">-</span> kbps</p>
-            <p><span es-translation="Bitrate del audio:">Audio bitrate:</span> <span id="calcAudioBitrate"
-                    class="dynamic-value">-</span> kbps</p>
-            <p><span es-translation="Canales de audio:">Audio channels:</span> <span id="calcAudioChannels"
-                    class="dynamic-value">-</span>
-            </p>
-            <p><span es-translation="Resolución:">Resolution:</span> <span id="calcResolution"
-                    class="dynamic-value">-</span>
-            </p>
-            <p><span es-translation="Segmentos:">Segments:</span> <span id="calcSegments" class="dynamic-value">-</span>
-            </p>
-            <p><span es-translation="Velocidad de procesado:">Processing speed:</span> <span id="calcProcessingSpeed"
-                    class="dynamic-value">-</span>/4 <br><small><span
-                        es-translation="Menos velocidad = Mas calidad">Less speed = More quality</span></small>
-            </p>
-            <p><span es-translation="Doble Pase:">Double Pass:</span> <span id="calcDoublePass"
-                    class="dynamic-value">-</span>
-            </p>
+            <div class="summary-grid">
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Codec">Codec</span>
+                    <span id="calcCodec" class="dynamic-value">-</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Bitrate de video">Video bitrate</span>
+                    <span class="summary-value"><span id="calcVideoBitrate" class="dynamic-value">-</span> kbps</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Bitrate de audio">Audio bitrate</span>
+                    <span class="summary-value"><span id="calcAudioBitrate" class="dynamic-value">-</span> kbps</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Canales de audio">Audio channels</span>
+                    <span id="calcAudioChannels" class="dynamic-value">-</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Resolución">Resolution</span>
+                    <span id="calcResolution" class="dynamic-value">-</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Segmentos">Segments</span>
+                    <span id="calcSegments" class="dynamic-value">-</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Velocidad">Speed</span>
+                    <span class="summary-value"><span id="calcProcessingSpeed"
+                            class="dynamic-value">-</span></span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label" es-translation="Doble Pase">Double Pass</span>
+                    <span id="calcDoublePass" class="dynamic-value">-</span>
+                </div>
+            </div>
         </div>
         <div id="compressButtons">
             <button id="compressButton" es-translation="Comprimir Video">Compress Video</button>

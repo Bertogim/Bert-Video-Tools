@@ -28,10 +28,20 @@ export class VideoStreamClient {
     this.hideTimeout = null;
     this.isDraggingSeek = false;
     this.seekLoading = false;
+    // Set only when the pause was user-initiated: video.load() fires a pause
+    // event asynchronously (after the isSeekingInternal guard was already
+    // cleared), and forwarding that to the server sent a real SIGSTOP to the
+    // freshly spawned ffmpeg, freezing playback right after the burst.
+    this._pauseIntent = false;
+    // Stall watchdog state (see _startWatchdog).
+    this._lastWatchTime = 0;
+    this._stallTicks = 0;
+    this._stallKicks = 0;
 
     this._initStyles();
     this._buildControls();
     this._bindVideoEvents();
+    this._startWatchdog();
   }
 
   // ──────────────────────────────────────────────────────────────
@@ -238,7 +248,14 @@ export class VideoStreamClient {
 
     this.video.addEventListener('pause', async () => {
       this.playBtn.innerHTML = VideoStreamClient.SVG.play;
-      if (this.isSeekingInternal || !this.streamId) return;
+      // Forward only user-initiated pauses: the pause event fired by
+      // video.load()/seek() arrives asynchronously with no user intent
+      // behind it, and a SIGSTOP on the fresh producer froze the stream.
+      if (!this._pauseIntent || this.isSeekingInternal || !this.streamId) {
+        this._pauseIntent = false;
+        return;
+      }
+      this._pauseIntent = false;
       try { await window.backendBridge.pauseStream(this.streamId); } catch (_) { }
     });
 
@@ -260,6 +277,62 @@ export class VideoStreamClient {
     this.video.addEventListener('playing', () => this._setLoadingState(false));
     this.video.addEventListener('seeked', () => this._setLoadingState(false));
     this.video.addEventListener('loadeddata', () => this._setLoadingState(false));
+  }
+
+  // ──────────────────────────────────────────────────────────────
+  // STALL WATCHDOG
+  // ──────────────────────────────────────────────────────────────
+  // Self-healing for a frozen stream: if the element is supposed to be
+  // playing but time does not advance, first try resumeStream (a SIGSTOP
+  // that never got its SIGCONT), then escalate to a respawn at the current
+  // position (fresh ffmpeg). Bounded so a genuinely dead session cannot
+  // loop forever.
+  _startWatchdog() {
+    const TICK_MS = 2000;      // sampling period
+    const RESUME_AFTER = 3;    // ticks without progress before a resume kick
+    const RESPAWN_AFTER = 6;   // ticks without progress before a respawn
+    const MAX_KICKS = 5;       // total self-heal attempts per playing period
+
+    this._lastWatchTime = 0;
+    this._stallTicks = 0;
+    this._stallKicks = 0;
+
+    setInterval(() => {
+      if (!this.streamId || this.isSeekingInternal || this.seekLoading) return;
+      if (this.video.paused || this.video.ended) {
+        // Paused by the user (or finished): reset the counters, nothing to heal.
+        this._stallTicks = 0;
+        this._stallKicks = 0;
+        this._lastWatchTime = this.video.currentTime;
+        return;
+      }
+      if (this.video.readyState < 2) return; // still buffering from a fresh start
+
+      const t = this.video.currentTime;
+      if (t !== this._lastWatchTime) {
+        this._lastWatchTime = t;
+        this._stallTicks = 0;
+        return;
+      }
+
+      this._stallTicks += 1;
+      if (this._stallTicks < RESUME_AFTER) return;
+      if (this._stallKicks >= MAX_KICKS) return;
+
+      if (this._stallTicks >= RESPAWN_AFTER) {
+        // resumeStream did not help: respawn the producer at this position.
+        this._stallKicks += 1;
+        this._stallTicks = 0;
+        console.warn(`[StreamClient] Stall persists after resume; respawning at ${t.toFixed(2)}s`);
+        this.seekTo(this.virtualStartTime + t);
+      } else {
+        // Probably a suspended producer: ask the server for a SIGCONT.
+        this._stallTicks = 0;
+        this._stallKicks += 1;
+        console.warn(`[StreamClient] Stall detected (no progress while playing); sending resumeStream`);
+        window.backendBridge.resumeStream(this.streamId).catch(() => { });
+      }
+    }, TICK_MS);
   }
 
   // ──────────────────────────────────────────────────────────────
@@ -322,10 +395,16 @@ export class VideoStreamClient {
     this._updateProgressUI(clamped);
 
     // Restart FFmpeg stream at new timestamp
+    const wasPlaying = !this.video.paused && !this.video.ended;
     this.video.src = `${this.baseUrl}&start=${clamped}`;
     this.video.load();
 
-    try { this.video.paused ? this.video.play() : this.video.pause(); } catch (_) { }
+    // video.load() emits an asynchronous pause event; do NOT mirror it to the
+    // server (the _pauseIntent guard discards it). Just restore playback.
+    if (wasPlaying) {
+      const p = this.video.play();
+      if (p && p.catch) p.catch(() => { });
+    }
 
     this.isSeekingInternal = false;
     this.seekLoading = false;
@@ -336,7 +415,13 @@ export class VideoStreamClient {
   // CONTROLS HELPERS
   // ──────────────────────────────────────────────────────────────
   _togglePlay() {
-    this.video.paused ? this.video.play() : this.video.pause();
+    if (this.video.paused) {
+      const p = this.video.play();
+      if (p && p.catch) p.catch(() => { });
+    } else {
+      this._pauseIntent = true; // user-initiated: forward to the server
+      this.video.pause();
+    }
   }
 
   _toggleMute() {
