@@ -49,7 +49,7 @@ function measureAudioBitrateBps(ffprobePath, videoPath, durationSec) {
       videoPath
     ];
 
-    const probe = spawn(ffprobePath, args);
+    const probe = spawn(ffprobePath, args, { windowsHide: true });
     let stdout = '';
 
     probe.stdout.on('data', (data) => {
@@ -86,6 +86,54 @@ function measureAudioBitrateBps(ffprobePath, videoPath, durationSec) {
   });
 }
 
+// Fallback for recordings that carry no duration metadata at all (OBS
+// stream captures and interrupted recordings, for example): ffprobe finds
+// no format/stream duration for them. Scanning the video packets and
+// taking the highest timestamp yields the real duration; the packet count
+// doubles as the frame count, which such files do not report either.
+// Resolves null when the scan cannot produce a usable duration. The scan
+// is a linear demux pass without decoding (a few seconds per GB).
+function measureDurationByPacketScan(ffprobePath, videoPath) {
+  return new Promise((resolve) => {
+    console.log(`[FFprobe] No duration metadata, scanning packets: ${path.basename(videoPath)}`);
+    const args = [
+      '-v', 'error',
+      '-select_streams', 'v:0',
+      '-show_entries', 'packet=pts_time',
+      '-of', 'csv=p=0',
+      videoPath,
+    ];
+
+    const probe = spawn(ffprobePath, args, { windowsHide: true });
+    let lastPts = 0;
+    let frames = 0;
+    let pending = '';
+
+    probe.stdout.on('data', (data) => {
+      // Stream line by line: buffering the whole CSV of a multi-hour
+      // recording would needlessly pile up hundreds of megabytes.
+      pending += data.toString();
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        frames += 1;
+        const pts = parseFloat(line);
+        if (Number.isFinite(pts) && pts > lastPts) lastPts = pts;
+      }
+    });
+    probe.on('error', () => resolve(null));
+    probe.on('close', () => {
+      if (lastPts > 0) {
+        console.log(`[FFprobe] Real duration scanned from packets: ${lastPts.toFixed(2)} s (${frames} frames)`);
+        resolve({ duration: lastPts, frames });
+      } else {
+        resolve(null);
+      }
+    });
+  });
+}
+
 async function getVideoInfo(videoPath) {
   /*
   {
@@ -113,7 +161,7 @@ async function getVideoInfo(videoPath) {
       videoPath
     ];
 
-    const ffprobe = spawn(ffprobePath, args);
+    const ffprobe = spawn(ffprobePath, args, { windowsHide: true });
 
     let stdout = '';
     let stderr = '';
@@ -131,7 +179,7 @@ async function getVideoInfo(videoPath) {
       reject(error);
     });
 
-    ffprobe.on('close', (code) => {
+    ffprobe.on('close', async (code) => {
       if (code !== 0) {
         console.error('[FFprobe error]', stderr);
         console.error('[FFprobe error] Command:', `${ffprobePath} ${args.join(' ')}`);
@@ -147,19 +195,25 @@ async function getVideoInfo(videoPath) {
         const videoStream = info.streams.find(s => s.codec_type === 'video');
         const audioStream = info.streams.find(s => s.codec_type === 'audio');
 
-        // Handle different duration formats
-        let duration = 0;
-        if (info.format.duration) {
-          duration = parseFloat(info.format.duration);
-        } else if (videoStream?.duration) {
-          duration = parseFloat(videoStream.duration);
-        } else if (videoStream?.tags?.DURATION) {
+        // Handle different duration formats. NaN-safe: ffprobe prints "N/A"
+        // when a duration is missing, which is truthy as a string and used
+        // to turn the duration into NaN.
+        const firstPositive = (...values) => {
+          for (const value of values) {
+            const n = parseFloat(value);
+            if (Number.isFinite(n) && n > 0) return n;
+          }
+          return 0;
+        };
+        let duration = firstPositive(info.format.duration, videoStream?.duration);
+        if (duration === 0 && videoStream?.tags?.DURATION) {
           // Handle HH:MM:SS.mmm format
           const timeParts = videoStream.tags.DURATION.split(':');
           if (timeParts.length === 3) {
-            duration = parseFloat(timeParts[0]) * 3600 +
+            const parsed = parseFloat(timeParts[0]) * 3600 +
               parseFloat(timeParts[1]) * 60 +
               parseFloat(timeParts[2]);
+            if (Number.isFinite(parsed) && parsed > 0) duration = parsed;
           }
         }
 
@@ -215,7 +269,7 @@ async function getVideoInfo(videoPath) {
         };
 
         // Validate critical data
-        if (size <= 0) {
+        if (result.size <= 0) {
           console.error('Essential video info missing:', {
             duration,
             size,
@@ -225,32 +279,38 @@ async function getVideoInfo(videoPath) {
           reject('Essential video information not available');
           return;
         }
-
-        // When the audio bitrate is missing it is measured from the packet
-        // bytes (see below); only resolve immediately otherwise.
-        if (!(result.hasAudio && result.audioBitrate === 0)) {
-          resolve(result);
-        }
       } catch (e) {
         console.error('Parsing error:', e);
         reject('Error parsing ffprobe output');
         return;
       }
 
+      // Fallback: recordings without duration metadata (OBS streams,
+      // interrupted captures) get their real duration scanned from the
+      // video packets. The scan also yields the frame count these files
+      // do not report.
+      if (!(result.duration > 0)) {
+        const scanned = await measureDurationByPacketScan(ffprobePath, videoPath);
+        if (scanned) {
+          result.duration = scanned.duration;
+          if (!(result.totalFrames > 0)) result.totalFrames = scanned.frames;
+        }
+      }
+
+      // The bitrate depends on the duration: recompute it when the container
+      // did not report one (or only reported it thanks to the fallback).
+      if (!(result.bitrate > 0) && result.duration > 0 && result.size > 0) {
+        result.bitrate = Math.round((result.size * 8) / result.duration);
+      }
+
       // When the audio stream does not report a bitrate, measure it by
-      // counting the bytes of its packets over a sample window (kept
-      // outside the try block so it cannot reject the main probe).
-      if (result && result.hasAudio && result.audioBitrate === 0) {
-        measureAudioBitrateBps(ffprobePath, videoPath, result.duration)
-          .then((measured) => {
-            if (measured > 0) {
-              console.log(`[FFprobe] Audio bitrate measured from packets: ${Math.round(measured / 1000)} kbps`);
-              result.audioBitrate = measured;
-            }
-            resolve(result);
-          })
-          .catch(() => resolve(result));
-        return;
+      // counting the bytes of its packets over a sample window.
+      if (result.hasAudio && result.audioBitrate === 0) {
+        const measured = await measureAudioBitrateBps(ffprobePath, videoPath, result.duration);
+        if (measured > 0) {
+          console.log(`[FFprobe] Audio bitrate measured from packets: ${Math.round(measured / 1000)} kbps`);
+          result.audioBitrate = measured;
+        }
       }
 
       resolve(result);

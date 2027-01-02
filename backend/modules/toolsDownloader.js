@@ -67,11 +67,11 @@ async function downloadFile(url, destPath, onFraction) {
 
 // --- Extraction ---------------------------------------------------------------
 
-// bsdtar (the tar.exe bundled with Windows 10+) reads zip and 7z on its own,
-// so one command covers every archive format we use on Windows.
+// On Windows, tar.exe (bsdtar) reads zip natively but NOT 7z ("LZMA codec is
+// unsupported"), so Windows archives must be .zip (see variables.js).
 function runExtractor(cmd, args) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let err = '';
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', reject);

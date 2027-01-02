@@ -144,7 +144,7 @@ async function runCommandWithProgress(commandType, args, onProgress = () => { })
 
     // 4. Run FFmpeg with normalized paths
     return new Promise((resolve, reject) => {
-      const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
       let fullLog = '';
       let progressBuffer = '';

@@ -1,6 +1,6 @@
 {
   "name": "bert-video-tools",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Bert Video Tools - version standalone en Node.js (sin Tauri): servidor en 127.0.0.1, bandeja del sistema y navegador",

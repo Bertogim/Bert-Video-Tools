@@ -40,18 +40,32 @@ const HOST = hostIdx !== -1 ? process.argv[hostIdx + 1]
     || (selfMajor >= 20 ? process.execPath
       : '/tmp/opencode/sea-tools/node-v22.24.0-linux-x64/bin/node'));
 
+// Cross builds (Linux producing the Windows exe): the host is a Windows
+// node.exe that cannot be executed here, so the blob is generated with a
+// local Linux Node 20+ instead. The SEA blob is portable data (no code
+// cache); only the injection target must be the Windows binary.
+const crossWinOnLinux = isWin && process.platform !== 'win32' && HOST.endsWith('.exe');
+const BLOB_HOST = crossWinOnLinux
+  ? (process.env.NODE_SEA_LINUX || '/tmp/opencode/sea-tools/node-v22.24.0-linux-x64/bin/node')
+  : HOST;
+
 if (!fs.existsSync(HOST)) {
   console.error(`Node host not found: ${HOST}`);
   console.error('Pass --host <path to a Node v20+ binary> or export NODE_SEA.');
   process.exit(1);
 }
-
-const hostVer = execFileSync(HOST, ['--version'], { encoding: 'utf-8' }).trim();
-if (!/^v2[0-9]/.test(hostVer)) {
-  console.error(`Host ${hostVer} does not support SEA (Node 20+ required).`);
+if (!fs.existsSync(BLOB_HOST)) {
+  console.error(`Linux Node for blob generation not found: ${BLOB_HOST}`);
+  console.error('Export NODE_SEA_LINUX or extract node-v22 linux-x64 into /tmp/opencode/sea-tools.');
   process.exit(1);
 }
-console.log(`Host SEA: ${HOST} (${hostVer})`);
+
+const blobVer = execFileSync(BLOB_HOST, ['--version'], { encoding: 'utf-8' }).trim();
+if (!/^v2[0-9]/.test(blobVer)) {
+  console.error(`Host ${blobVer} does not support SEA (Node 20+ required).`);
+  process.exit(1);
+}
+console.log(`Host SEA: ${BLOB_HOST} (${blobVer})${crossWinOnLinux ? ' [cross -> Windows exe: ' + HOST + ']' : ''}`);
 
 // ---------- 1. Embedded assets map (base64) ----------
 
@@ -125,7 +139,7 @@ const seaConfig = {
   useCodeCache: false,
 };
 fs.writeFileSync(path.join(ROOT, 'sea-config.json'), JSON.stringify(seaConfig, null, 2));
-execFileSync(HOST, ['--experimental-sea-config', 'sea-config.json'], { stdio: 'inherit', cwd: ROOT });
+execFileSync(BLOB_HOST, ['--experimental-sea-config', 'sea-config.json'], { stdio: 'inherit', cwd: ROOT });
 const blob = path.join(DIST, 'sea-prep.blob');
 console.log(`Blob: ${blob} (${(fs.statSync(blob).size / 1024 / 1024).toFixed(1)} MB)`);
 
@@ -143,6 +157,28 @@ await postjectInject(outExe, 'NODE_SEA_BLOB', fs.readFileSync(blob), {
 
 // Final cleanup (in case something failed before restoring the stub).
 fs.writeFileSync(RUNTIME, STUB);
+
+// Windows: patch the PE header so the exe is a GUI-subsystem application and
+// does not open a console window on launch. The backend spawns every tool
+// (ffmpeg, powershell...) with windowsHide: true, and server.js mirrors its
+// logs to appDataDir/app-log.txt when it detects there is no console.
+if (isWin) {
+  const peBuf = fs.readFileSync(outExe);
+  const peOff = peBuf.readUInt32LE(0x3c);
+  if (peBuf.readUInt32LE(peOff) === 0x00004550) { // 'PE\0\0'
+    // COFF header is 20 bytes after the signature; Subsystem sits at offset
+    // 68 of the optional header (same offset in PE32 and PE32+).
+    const subOff = peOff + 4 + 20 + 68;
+    const sub = peBuf.readUInt16LE(subOff);
+    if (sub === 3) { // IMAGE_SUBSYSTEM_WINDOWS_CUI
+      peBuf.writeUInt16LE(2, subOff); // IMAGE_SUBSYSTEM_WINDOWS_GUI
+      fs.writeFileSync(outExe, peBuf);
+      console.log('PE subsystem patched: console -> GUI (no console window)');
+    } else {
+      console.log(`PE subsystem is ${sub}, not patching`);
+    }
+  }
+}
 
 console.log(`Done: ${outExe} (${(fs.statSync(outExe).size / 1024 / 1024).toFixed(1)} MB)`);
 console.log(`Smoke: HOME=/tmp/opencode/seahome ${outExe} --no-tray`);

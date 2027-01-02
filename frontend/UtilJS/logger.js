@@ -18,7 +18,22 @@ const FLUSH_INTERVAL_MS = 700;
 let buffer = [];
 let flushTimer = null;
 let sinkAvailable = true;
+// Transient failures happen (e.g. the page fires a flush while the backend is
+// being replaced): give the sink a few chances before giving up on it.
+let sinkFailures = 0;
 let hookInstalled = false;
+
+// Original console functions, captured before the hook replaces them. Every
+// log the logger itself emits MUST go through these: calling the hooked
+// console.warn from inside enqueue() recursed infinitely (enqueue -> hooked
+// console.warn -> enqueue -> ...) the moment the sink became unavailable,
+// which took the whole page down with "too much recursion".
+const originalConsole = {};
+
+function devLog(level, args) {
+  const fn = originalConsole[level] || console[level];
+  try { fn.apply(console, args); } catch { /* never let logging crash */ }
+}
 
 function formatArgs(args) {
   return args
@@ -47,11 +62,16 @@ function flush() {
   if (!sinkAvailable) return;
 
   fetch('/api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 0, cmd: 'log_frontend', args: { lines } }) })
+    .then(() => { sinkFailures = 0; })
     .catch((err) => {
       // If the command does not exist (old build) or the app is shutting down,
-      // stop trying to avoid spamming the console with errors.
-      sinkAvailable = false;
-      console.warn('[logger] could not write to frontend-logs:', err);
+      // stop trying to avoid spamming the console with errors. Transient
+      // failures get a few retries first.
+      sinkFailures += 1;
+      if (sinkFailures >= 3 && sinkAvailable) {
+        sinkAvailable = false;
+        devLog('warn', ['[logger] could not write to frontend-logs:', err]);
+      }
     });
 }
 
@@ -60,8 +80,9 @@ function enqueue(origin, args) {
   buffer.push(line);
 
   // In-memory backup in case the command fails: it still shows up in devtools.
+  // Uses the ORIGINAL console (see devLog): the hooked one would recurse.
   if (!sinkAvailable) {
-    console.warn('[logger no sink]', line);
+    devLog('warn', ['[logger no sink]', line]);
   }
 
   if (buffer.length >= MAX_BATCH) {
@@ -75,7 +96,7 @@ function installConsoleHook() {
   if (hookInstalled) return;
   hookInstalled = true;
 
-  const original = {};
+  const original = originalConsole;
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     original[level] = console[level].bind(console);
     console[level] = (...args) => {

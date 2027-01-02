@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
+import { format } from 'util';
 import { fileURLToPath } from 'url';
 import { handleCommand } from './backend/api.js';
 import { addClient, removeClient, broadcast } from './backend/events.js';
@@ -33,6 +34,41 @@ if (process.platform === 'win32') {
   appDataDir = path.join(userHome, '.local', 'share', APPDATA_NAME, 'Video');
 }
 fs.mkdirSync(appDataDir, { recursive: true });
+
+// --- No-console logging (Windows GUI build) ---------------------------------
+// The Windows exe is built with the PE GUI subsystem (see build-sea.mjs): no
+// console window opens, but stdout/stderr are then invalid handles and every
+// log would be lost. Detect it and mirror the console output to a file.
+if (process.platform === 'win32') {
+  // Swallow async errors from dead console streams instead of crashing.
+  for (const stream of [process.stdout, process.stderr]) {
+    if (stream && typeof stream.on === 'function') stream.on('error', () => {});
+  }
+}
+function stdioIsUsable() {
+  try { fs.fstatSync(2); return true; } catch { return false; }
+}
+// Mirror whenever stdout is not a real console: covers the GUI exe (handles
+// may even look "usable" to fstat but go nowhere), Task Scheduler launches
+// and any piped/detached start. A real terminal keeps plain console output.
+if (process.platform === 'win32' && (!process.stdout.isTTY || !stdioIsUsable())) {
+  const LOG_FILE = path.join(appDataDir, 'app-log.txt');
+  try {
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 1024 * 1024) {
+      fs.renameSync(LOG_FILE, LOG_FILE.replace(/\.txt$/, '.old.txt'));
+    }
+  } catch { /* rotation is best-effort */ }
+  const logStream = fs.createWriteStream(LOG_FILE, { flags: 'a' });
+  for (const name of ['log', 'info', 'warn', 'error']) {
+    const original = console[name].bind(console);
+    console[name] = (...args) => {
+      try {
+        logStream.write(`[${new Date().toISOString()}] ${name}: ${args.map((a) => (typeof a === 'string' ? a : format(a))).join(' ')}\n`);
+      } catch { /* file logging is best-effort */ }
+      try { original(...args); } catch { /* no console attached */ }
+    };
+  }
+}
 
 // Persist the chosen port: next time the saved port is tried first, and
 // when it is busy another one is looked up (+1).
@@ -325,6 +361,9 @@ async function main() {
       req.on('end', async () => {
         try {
           const msg = JSON.parse(body || '{}');
+          // Trace every incoming command with its origin: HTTP is the only way
+          // commands reach the backend, so this answers "who fired that?".
+          console.log(`[cmd] ${new Date().toISOString()} from ${req.socket.remoteAddress} cmd=${msg.cmd} id=${msg.id ?? 0}`);
           const result = await handleCommand(msg.cmd, msg.args || {});
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
           // Careful: null is a valid response (cancelled dialog) -> do not use ??

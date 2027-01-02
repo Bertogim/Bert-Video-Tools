@@ -26,21 +26,21 @@ function getCurrentDateISO() {
   return new Date().toISOString();
 }
 
-// At startup: reset inconsistent jobs
-//TODO: ask the user
+// At startup: a job left in 'processing' by a previous backend run can never
+// finish (the process running its command is gone). Mark those as failed
+// instead of resetting them to 'pending': re-running would silently re-encode
+// every old video on every startup.
 (function initJob() {
-  /*
-  let queue = storage.get('jobQueue') || [];
+  const queue = storage.get('jobQueue') || [];
   let updated = false;
   for (const job of queue) {
     if (job.status === 'processing') {
-      job.status = 'pending';
+      job.status = 'failed';
       job.updatedAt = getCurrentDateISO();
       updated = true;
     }
   }
   if (updated) storage.set('jobQueue', queue);
-  */
 })();
 
 function addJob(table) {
@@ -102,20 +102,45 @@ function cancelCurrentCommand(jobId) {
 
 // Queue loop: check pending jobs
 setInterval(() => {
-  let queue = storage.get('jobQueue') || [];
+  const queue = storage.get('jobQueue') || [];
+  let changed = false;
 
   for (const job of queue) {
-    if (job.status === 'pending') {
-      // TODO: implement command spawning + advancing currentCommandIndex
-      // Only one command runs at a time per job, but jobs are parallel
-      job.status = 'processing';
-      job.updatedAt = getCurrentDateISO();
-      console.log(`Processing job ${job.id}, command #${job.currentCommandIndex}`);
-      runCommand(job.table.id, job.table.commands[job.currentCommandIndex].command)
-    }
+    if (job.status !== 'pending') continue;
+    // Only one command runs at a time per job, but jobs are parallel
+    job.status = 'processing';
+    job.updatedAt = getCurrentDateISO();
+    changed = true;
+    console.log(`Processing job ${job.id}, command #${job.currentCommandIndex}`);
+    const command = job.table.commands[job.currentCommandIndex].command;
+    runCommand(job.table.id, command)
+      .then((result) => {
+        // Close the job out: leaving it in 'processing' forever made the
+        // queue grow without limit (and this file is rewritten whole on
+        // every change).
+        const failed = result && result.success === false;
+        job.currentCommandIndex += 1;
+        if (failed) {
+          job.status = 'failed';
+        } else if (job.currentCommandIndex >= job.table.commands.length) {
+          job.status = 'completed';
+        } else {
+          job.status = 'pending'; // more commands left in this job
+        }
+        job.updatedAt = getCurrentDateISO();
+        storage.set('jobQueue', queue);
+      })
+      .catch(() => {
+        job.status = 'failed';
+        job.updatedAt = getCurrentDateISO();
+        storage.set('jobQueue', queue);
+      });
   }
 
-  storage.set('jobQueue', queue);
+  // Only touch the disk when something actually changed. This loop runs every
+  // second and set() rewrites the whole file synchronously (JSON.stringify +
+  // writeFileSync), which Windows Defender then scans on every write.
+  if (changed) storage.set('jobQueue', queue);
 }, 1000);
 
 

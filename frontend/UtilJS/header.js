@@ -161,6 +161,11 @@ export function initHeader() {
         async function checkForUpdates(force = false) {
             if (checking) return;
 
+            // The updater backend does not exist in the standalone build (it
+            // was a Tauri API): `check` would throw a ReferenceError on every
+            // page load. Bail out quietly instead.
+            if (typeof check !== "function") return;
+
             const now = Date.now();
             const lastCheck = Number(localStorage.getItem(UPDATE_CACHE_KEY) || 0);
 

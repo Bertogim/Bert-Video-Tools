@@ -425,6 +425,9 @@ async function updateSettings() {
             audioIsPriority: audioPriority,
             audioIsStereo: audioStereo,
             audioIsOriginal: audioQuality === 'original',
+            // Explicit "Sin audio" dropdown option: the backend drops the
+            // audio track and the video keeps the whole bitrate budget.
+            audioNone: audioQuality === 'none',
             outputFormat: format, // 'webm' | 'mp4' | 'hevc' | 'av1'
             doublePass: doublePass // 'disabled' | 'si' ('auto' is still accepted by the backend)
         };
@@ -460,20 +463,34 @@ async function updateSettings() {
         const codecDisplay = codecNames[resultSettings.outputFormat] || resultSettings.outputFormat;
         const codecLabel = format ? codecDisplay : codecDisplay + ' (auto)';
         document.getElementById('calcCodec').textContent = codecLabel;
-        document.getElementById('calcVideoBitrate').textContent = resultSettings.videoBitrate;
-        // When the audio track is copied untouched, show the source's real
-        // bitrate (the copy keeps it and the video budget subtracts it). If
-        // the probe could not read it, show a dash instead of the backend's
-        // 128 kbps fallback, which would be a made-up number here.
-        if (resultSettings.audioOriginal) {
+        // Exact bps figure: show kbps with decimals when the value is not
+        // a whole kbps (tiny targets), instead of silently rounding.
+        const videoKbps = resultSettings.videoBitrateBps != null
+            ? resultSettings.videoBitrateBps / 1000
+            : resultSettings.videoBitrate;
+        document.getElementById('calcVideoBitrate').textContent =
+            Number.isInteger(videoKbps) ? videoKbps : videoKbps.toFixed(2);
+        // When the audio track had to be dropped (tiny budget), say so
+        // instead of showing a fake 0 kbps. When it is copied untouched,
+        // show the source's real bitrate (the copy keeps it and the video
+        // budget subtracts it). If the probe could not read it, show a dash
+        // instead of the backend's 128 kbps fallback, which would be a
+        // made-up number here.
+        if (resultSettings.audioDropped) {
+            document.getElementById('calcAudioBitrate').textContent = '-';
+            document.getElementById('calcAudioChannels').textContent = 'No audio';
+        } else if (resultSettings.audioOriginal) {
             const sourceKbps = Math.round((videoInfo.audioBitrate || 0) / 1000);
             document.getElementById('calcAudioBitrate').textContent = sourceKbps > 0 ? sourceKbps : '-';
+            document.getElementById('calcAudioChannels').textContent = 'Original';
         } else {
-            document.getElementById('calcAudioBitrate').textContent = resultSettings.audioBitrate;
+            const audioKbps = resultSettings.audioBitrateBps != null
+                ? resultSettings.audioBitrateBps / 1000
+                : resultSettings.audioBitrate;
+            document.getElementById('calcAudioBitrate').textContent =
+                Number.isInteger(audioKbps) ? audioKbps : audioKbps.toFixed(2);
+            document.getElementById('calcAudioChannels').textContent = audioStereo ? 'Stereo' : 'Mono';
         }
-        document.getElementById('calcAudioChannels').textContent = resultSettings.audioOriginal
-            ? 'Original'
-            : (audioStereo ? 'Stereo' : 'Mono');
         document.getElementById('calcResolution').textContent = resultSettings.resolution;
         document.getElementById('calcSegments').textContent = resultSettings.numSegments;
         const calcSpeedEl = document.getElementById('calcProcessingSpeed');

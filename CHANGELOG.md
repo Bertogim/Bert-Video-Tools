@@ -4,7 +4,79 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/). Every release is published
 with binaries built by GitHub Actions (see the release footer).
 
-## [0.1.3] - 2027-01-02
+## [0.1.4] - 2027-01-02
+
+### Fixed
+- **Windows file picker could hang forever and never open a dialog.** On
+  some Windows installs (seen on a debloated Windows 10) the modern Vista
+  file dialog fails non-deterministically: its `#32770` window is created
+  and then destroyed while `ShowDialog` hangs windowless, or no window
+  ever appears, and the app waits forever. The picker now watches the
+  dialog from inside the helper process with a threadpool timer (immune to
+  the hung UI thread), reports the window appearing and dying, and when a
+  modern dialog proves broken at runtime the pick is retried once with the
+  legacy `comdlg32` dialog — which stays in use for the whole session. A
+  tightened startup probe (two ticks, so self-destroying dialogs no longer
+  read as healthy) picks the dialog style up front.
+- **Crash when starting a compression job on a fresh install**: several
+  modules each built their own storage instance for the same file, so one
+  module read an empty cache for a key another had just initialized
+  (`OutputFolderNum.toString()` on undefined). Storage is now one shared
+  instance per file, and the compressor guards the value too.
+- **Job queue entries stayed in `processing` forever** (zombie jobs): the
+  queue loop never advanced past the first command. Jobs now progress
+  through their commands, end as `completed`/`failed`, and jobs left in
+  `processing` by a previous run are marked `failed` at startup instead of
+  silently re-encoding everything again. The queue file is only rewritten
+  when something actually changed.
+- **Preview stream froze on slow viewers**: the "all viewers stalled"
+  check paused production *before* delivering the chunk, punching a hole
+  in the fragmented MP4 that killed playback with a media error. The chunk
+  is always delivered first; production pauses only after.
+- **Frontend logger could recurse into itself** through its own console
+  hook: the original console functions are now captured before the hook is
+  installed, and the log sink gets a few chances before being given up on.
+- **`ReferenceError` on every page load** in the standalone build: the
+  header's update check called a Tauri updater API that does not exist
+  here; it now bails out quietly.
+- **mkvmerge download failed on Windows**: the release ships as `.7z`,
+  which Windows `tar.exe` cannot extract ("LZMA codec is unsupported");
+  the `.zip` release is downloaded instead.
+- **Videos without duration metadata** (OBS stream captures, interrupted
+  recordings) got zero duration and nonsense bitrates: the real duration
+  is now scanned from the video packets (which also yields the frame
+  count), the bitrate is recomputed from it, and `"N/A"` probe values no
+  longer poison the parsing with `NaN`.
+- **No console window flashes on Windows**: the exe is patched to the GUI
+  subsystem and every spawned tool (ffmpeg, ffprobe, tar, powershell) runs
+  with `windowsHide`. When there is no console the backend mirrors its log
+  to `appDataDir/app-log.txt`, and every `/api/cmd` request is logged with
+  its origin so mystery commands can be traced.
+
+### Added
+- **Compressor: "No audio" option** (advanced audio quality dropdown): the
+  audio track is dropped and the video keeps the whole bitrate budget.
+- **Tiny-budget compression that actually hits the target size**: video
+  and audio bitrates are passed to ffmpeg as exact bps figures (no kbps
+  rounding, which at tiny targets cost double-digit percentages of the
+  budget); when the audio demand does not fit, the track is first degraded
+  to the calibrated intelligibility floor (~4 kbps, measured against a
+  real 18-hour reference encode) and only dropped if even that does not
+  fit; the video floor drops accordingly (2 kbps with audio, 1 kbps
+  without).
+- **Automatic long GOP for tiny video bitrates**: below ~100 kbps the
+  keyframe interval is stretched to ~90 s (measured: the default GOP
+  burned ~45% of the video budget on keyframes at 240p; a 90 s GOP cuts
+  that to ~6% while keeping seeks usable).
+- The compressor summary now shows decimal kbps where the exact figure
+  matters and says "No audio" when the track was dropped, instead of a
+  fake 0 kbps.
+- The file picker shows "Opening file dialog…" immediately on click,
+  before the helper process has spawned the native dialog.
+
+### Changed
+- Header hugs the content (vertical padding removed).
+
 
 ### Fixed
 - **Preview streaming no longer cuts off after a few seconds**: the encoder

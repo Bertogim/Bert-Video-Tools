@@ -77,7 +77,7 @@ async function copyFileToClipboard(filePath) {
   if (!fs.existsSync(absolutePath)) throw new Error('File not found: ' + absolutePath);
   if (process.platform === 'linux') {
     return new Promise((resolve, reject) => {
-      const proc = spawn('xclip', ['-selection', 'clipboard', '-t', 'text/uri-list']);
+      const proc = spawn('xclip', ['-selection', 'clipboard', '-t', 'text/uri-list'], { windowsHide: true });
       proc.stdin.write('file://' + absolutePath);
       proc.stdin.end();
       proc.on('close', (code) => code === 0 ? resolve({ success: true }) : reject(new Error('xclip failed with code ' + code)));
@@ -85,14 +85,14 @@ async function copyFileToClipboard(filePath) {
     });
   } else if (process.platform === 'darwin') {
     return new Promise((resolve, reject) => {
-      const proc = spawn('osascript', ['-e', 'set the clipboard to (POSIX file "' + absolutePath + '")']);
+      const proc = spawn('osascript', ['-e', 'set the clipboard to (POSIX file "' + absolutePath + '")'], { windowsHide: true });
       proc.on('close', (code) => code === 0 ? resolve({ success: true }) : reject(new Error('osascript failed with code ' + code)));
       proc.on('error', reject);
     });
   } else if (process.platform === 'win32') {
     return new Promise((resolve, reject) => {
       const ps = 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::SetFileDropList(@("' + absolutePath.replace(/\\/g, '\\\\') + '"))';
-      const proc = spawn('powershell', ['-Command', ps]);
+      const proc = spawn('powershell', ['-Command', ps], { windowsHide: true });
       proc.on('close', (code) => code === 0 ? resolve({ success: true }) : reject(new Error('PowerShell failed with code ' + code)));
       proc.on('error', reject);
     });
@@ -126,7 +126,7 @@ function zenityFile({ multiple = false, directory = false, save = false, default
     args.push('--file-filter=Todos los archivos | *');
   }
   return new Promise((resolve, reject) => {
-    const proc = spawn('zenity', args);
+    const proc = spawn('zenity', args, { windowsHide: true });
     let out = '', err = '';
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
@@ -139,27 +139,284 @@ function zenityFile({ multiple = false, directory = false, save = false, default
   });
 }
 
-function powershellPick({ kind, multiple, extensions, defaultPath }) {
+// Windows: PowerShell + WinForms are extremely slow on a cold start (the
+// first powershell.exe launch plus Add-Type System.Windows.Forms can take
+// several seconds, made far worse by antivirus scanning). We warm both up in
+// the background at startup so that the first "Select video" click opens the
+// dialog almost immediately instead of after a long pause.
+let psWarmedUp = false;
+// --- Windows file-dialog capability probe ---------------------------------
+// On healthy Windows installs WinForms shows the modern Vista shell dialog
+// (IFileDialog). On debloated/"Lite" installs that dialog can be broken: it
+// either hangs forever without ever creating a window, or returns Cancel
+// instantly (verified on a Win10Lite VM), while the legacy comdlg32 dialog —
+// the same code path classic Notepad uses — works fine. This once-per-session
+// probe opens a MODERN dialog owned by an off-screen form (so nothing flashes
+// on screen), waits a few seconds and checks via EnumWindows whether a real
+// dialog window (window class #32770) was actually created, then closes it.
+// powershellPick caches the verdict and picks the dialog style accordingly.
+let modernDialogProbe = null;
+
+// P/Invoke helper shared by the startup probe and the runtime watcher below:
+// finds a visible top-level dialog window (class #32770) of a given PID.
+const FD_PROBE_SIG = [
+      'using System; using System.Text; using System.Runtime.InteropServices;',
+      'public class FDProbe {',
+      '  public delegate bool EnumCb(IntPtr h, IntPtr l);',
+      '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumCb cb, IntPtr l);',
+      '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);',
+      '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);',
+      '  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int m);',
+      '  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);',
+      '  public static IntPtr FindDialog(uint pid) {',
+      '    IntPtr found = IntPtr.Zero;',
+      '    EnumWindows((h, l) => {',
+      '      uint p; GetWindowThreadProcessId(h, out p);',
+      '      if (p == pid && IsWindowVisible(h)) {',
+      '        var c = new StringBuilder(64); GetClassName(h, c, 64);',
+      '        if (c.ToString().StartsWith("#32770")) { found = h; return false; }',
+      '      }',
+      '      return true;',
+      '    }, IntPtr.Zero);',
+      '    return found;',
+      '  }',
+      // Runtime dialog watcher: a System.Threading.Timer fires on a ThreadPool
+      // thread, so it keeps ticking even when the UI thread hangs inside a
+      // ShowDialog that lost its window (the broken-modern-dialog signature).
+      // It reports DLG_UP once a dialog window really exists and DLG_DEAD when
+      // an already-seen window is destroyed while the dialog is still open.
+      '  static System.Threading.Timer watchTimer;',
+      '  static object watchLock = new object();',
+      '  static bool seen; static int gone;',
+      '  public static void StartWatch(uint pid) {',
+      '    watchTimer = new System.Threading.Timer(new System.Threading.TimerCallback(Tick), pid, 2000, 2000);',
+      '  }',
+      '  static void Tick(object state) {',
+      '    lock (watchLock) {',
+      '      IntPtr h = FindDialog((uint)state);',
+      '      if (h != IntPtr.Zero) {',
+      '        if (!seen) { seen = true; Console.Out.WriteLine("DLG_UP"); }',
+      '        gone = 0;',
+      '      } else if (seen) {',
+      // Two consecutive missing ticks (~4 s) so a normal OK/Cancel (window
+      // destroyed right before ShowDialog returns) never reads as dead.
+      '        gone++;',
+      '        if (gone == 2) Console.Out.WriteLine("DLG_DEAD");',
+      '      }',
+      '    }',
+      '  }',
+      '}',
+].join('\n');
+
+function detectModernFileDialog() {
+  if (modernDialogProbe) return modernDialogProbe;
+  modernDialogProbe = new Promise((resolve) => {
+    const ps = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      'Add-Type -AssemblyName System.Drawing',
+      "$fdSig = @'\n" + FD_PROBE_SIG + "\n'@",
+      'Add-Type -TypeDefinition $fdSig',
+      // Off-screen owner: the dialog centers on its owner, so the probe never
+      // shows anything on screen even while the dialog window really exists.
+      '$owner = New-Object System.Windows.Forms.Form',
+      "$owner.StartPosition = 'Manual'",
+      '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
+      '$owner.ShowInTaskbar = $false',
+      '$owner.TopMost = $true',
+      '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
+      "$dlg.Filter = 'Todos|*.*'",
+      '$script:seen = $false',
+      '$script:found = $false',
+      '$script:tick = 0',
+      '$timer = New-Object System.Windows.Forms.Timer',
+      '$timer.Interval = 4000',
+      '$timer.Add_Tick({',
+      '  $script:tick++',
+      '  $h = [FDProbe]::FindDialog([uint32]$PID)',
+      '  if ($script:tick -eq 1) {',
+      // First tick: just remember whether the dialog window was created.
+      '    if ($h -ne [IntPtr]::Zero) { $script:seen = $true }',
+      '  } else {',
+      // Second tick: a dialog that appeared and then vanished while ShowDialog
+      // is still running is the broken case (seen on Win10Lite) -> FAIL now.
+      '    if ($script:seen -and $h -eq [IntPtr]::Zero) { [Environment]::Exit(2) }',
+      '    if ($script:seen -and $h -ne [IntPtr]::Zero) {',
+      '      $script:found = $true',
+      '      [void][FDProbe]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)', // WM_CLOSE
+      '    }',
+      '  }',
+      '})',
+      '$timer.Start()',
+      '[void]$dlg.ShowDialog($owner)',
+      '$timer.Stop()',
+      // If ShowDialog returned before any window was seen (broken installs
+      // cancel instantly) this reports FAIL; if it hangs with no window the
+      // backend watchdog kills us and the empty output also reads as FAIL.
+      "if ($found) { 'PICKER_MODERN_OK' } else { 'PICKER_MODERN_FAIL' }",
+    ].join('\n');
+    let out = '';
+    let proc;
+    try {
+      proc = spawn('powershell', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true });
+    } catch { resolve(false); return; }
+    // The probe only waits for its own timer; anything longer means the
+    // modern dialog hung with no window (the broken case we detect for).
+    const watchdog = setTimeout(() => { try { proc.kill(); } catch { /* already gone */ } }, 25000);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.on('close', () => {
+      clearTimeout(watchdog);
+      const ok = out.includes('PICKER_MODERN_OK');
+      console.error('[picker] modern file-dialog probe:', ok ? 'modern dialog works' : 'broken -> using legacy dialog');
+      resolve(ok);
+    });
+    proc.on('error', () => { clearTimeout(watchdog); resolve(false); });
+  });
+  return modernDialogProbe;
+}
+
+function warmUpPowerShell() {
+  if (psWarmedUp || process.platform !== 'win32') return;
+  psWarmedUp = true;
+  detectModernFileDialog(); // fire-and-forget: caches which dialog style works
+  try {
+    spawn('powershell', ['-NoProfile', '-STA', '-Command',
+      'Add-Type -AssemblyName System.Windows.Forms'],
+      { windowsHide: true, stdio: 'ignore' }).on('error', () => { /* no PS, dialogs will fail fast */ });
+  } catch { /* ignore */ }
+}
+warmUpPowerShell();
+
+// Builds the PowerShell script for one file/folder picker invocation.
+// `modern=false` forces the legacy comdlg32 dialog (AutoUpgradeEnabled=$false).
+// For modern file dialogs a WinForms timer watches the dialog window: it
+// reports DLG_UP on stdout as soon as the #32770 window really exists, and
+// DLG_DEAD if an already-seen window is destroyed while ShowDialog is still
+// running (the broken-modern-dialog signature seen on debloated systems).
+function buildPickScript({ kind, multiple, extensions, defaultPath, modern }) {
   const psKind = kind === 'save' ? 'SaveFileDialog' : kind === 'directory' ? 'FolderBrowserDialog' : 'OpenFileDialog';
   const filter = extensions && extensions.length ? "$dlg.Filter = 'Videos|" + extensions.map(e => '*.' + e).join(';') + "|Todos|*.*'" : '';
-  const ps = [
+  const watcher = modern && kind !== 'directory' ? [
+    "$fdSig = @'\n" + FD_PROBE_SIG + "\n'@",
+    'Add-Type -TypeDefinition $fdSig',
+    '[FDProbe]::StartWatch([uint32]$PID)',
+  ] : [];
+  return [
     'Add-Type -AssemblyName System.Windows.Forms',
+    // Hidden owner window marked TopMost: without any owner, a dialog opened
+    // from a windowless (GUI-subsystem) process may be denied foreground
+    // activation and open BEHIND the browser, where it looks like it never
+    // appeared. An owned dialog of a topmost owner always stays on top.
+    '$owner = New-Object System.Windows.Forms.Form',
+    '$owner.TopMost = $true',
     `$dlg = New-Object System.Windows.Forms.${psKind === 'FolderBrowserDialog' ? 'FolderBrowserDialog' : 'OpenFileDialog'}`,
     filter,
+    // Force the LEGACY (comdlg32) file dialog only when the startup probe
+    // found the modern Vista shell dialog broken on this system. comdlg32 is
+    // a core system DLL, so this is safe everywhere; it only looks dated.
+    // (FolderBrowserDialog has no such property; it already uses the legacy
+    // SHBrowseForFolder API.)
+    !modern && psKind !== 'FolderBrowserDialog' ? '$dlg.AutoUpgradeEnabled = $false' : '',
     kind === 'save' && defaultPath ? `$dlg.FileName = '${defaultPath.replace(/'/g, "''")}'` : '',
     kind === 'file' && multiple ? '$dlg.Multiselect = $true' : '',
-    'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {',
+    ...(watcher.length ? watcher : []),
+    '$r = $dlg.ShowDialog($owner)',
+    '$owner.Dispose()',
+    'if ($r -eq [System.Windows.Forms.DialogResult]::OK) {',
     kind === 'directory' ? 'Write-Output $dlg.SelectedPath' : (multiple ? '$dlg.FileNames -join "`n"' : 'Write-Output $dlg.FileName'),
     '}'
   ].filter(Boolean).join('; ');
-  return new Promise((resolve, reject) => {
-    const proc = spawn('powershell', ['-NoProfile', '-Command', ps]);
+}
+
+// Runs one picker process and reports what happened:
+//   value      - picked path(s) (raw stdout without markers), null on cancel
+//   dialogSeen - a modern dialog window actually appeared
+//   dead       - modern dialog never appeared or destroyed itself mid-flight
+// `expectDialog` enables the "never appeared" runtime watchdog (modern only).
+function runPickerProcess(ps, { expectDialog = false } = {}) {
+  return new Promise((resolve) => {
+    // -STA: WinForms dialogs require a single-threaded apartment (powershell
+    // defaults to STA in v3+, but be explicit — ShowDialog in MTA can hang).
+    const proc = spawn('powershell', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true });
     let out = '', err = '';
-    proc.stdout.on('data', (d) => { out += d; });
+    let dialogSeen = false, dead = false, finished = false, watchdog = null, appearTimer = null;
+    const finish = (r) => {
+      if (finished) return;
+      finished = true;
+      if (watchdog) clearTimeout(watchdog);
+      if (appearTimer) clearTimeout(appearTimer);
+      resolve(r);
+    };
+    // Safety watchdog: the dialog is user-interactive and may legitimately
+    // stay open for a while, but a dialog that never manages to open (broken
+    // Windows install) would otherwise leak a hidden powershell forever.
+    watchdog = setTimeout(() => {
+      console.error('[powershellPick] timeout after 10 min, killing picker');
+      try { proc.kill(); } catch { /* already gone */ }
+    }, 10 * 60 * 1000);
+    if (expectDialog) {
+      // Modern dialogs on broken installs sometimes never create their window
+      // while ShowDialog hangs forever. The script prints DLG_UP as soon as
+      // the window exists; if that never happens, this picker is dead.
+      appearTimer = setTimeout(() => {
+        if (!dialogSeen) {
+          console.error('[picker] modern dialog never appeared within 20 s, killing picker');
+          dead = true;
+          try { proc.kill(); } catch { /* already gone */ }
+        }
+      }, 20000);
+    }
+    proc.stdout.on('data', (d) => {
+      out += d;
+      if (!dialogSeen && out.includes('DLG_UP')) {
+        dialogSeen = true;
+        if (appearTimer) { clearTimeout(appearTimer); appearTimer = null; }
+      }
+      // The script prints DLG_DEAD once the dialog window has been missing on
+      // two consecutive ticks while ShowDialog is still running: it will hang
+      // forever, so kill it shortly after (grace for a simultaneous cancel).
+      if (!dead && out.includes('DLG_DEAD')) {
+        dead = true;
+        console.error('[picker] modern dialog window vanished while ShowDialog was running');
+        setTimeout(() => { try { proc.kill(); } catch { /* already gone */ } }, 1500);
+      }
+    });
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('close', (code) => resolve(out.trim() ? (multiple ? out.trim().split(/\r?\n/) : out.trim()) : null));
-    proc.on('error', reject);
+    proc.on('close', (code) => {
+      // Strip the watcher markers; what remains is the picked path(s).
+      const value = out.split(/\r?\n/).filter((l) => l && l !== 'DLG_UP' && l !== 'DLG_DEAD').join('\n').trim();
+      // A value means the dialog really completed: DLG_DEAD may have been
+      // printed by a tick racing with a normal OK/Cancel, the path wins.
+      if (value) finish({ value, dialogSeen, dead: false });
+      else if (code === 0 || !err.trim()) finish({ value: null, dialogSeen, dead });
+      else { console.error('[powershellPick]', err.trim()); finish({ value: null, dialogSeen, dead }); }
+    });
+    proc.on('error', (e) => { console.error('[powershellPick] spawn failed:', e); finish({ value: null, dialogSeen, dead }); });
   });
+}
+
+async function powershellPick({ kind, multiple, extensions, defaultPath }) {
+  // Probe verdict: modern Vista dialog on healthy Windows, legacy comdlg32
+  // dialog on installs where the modern one is broken (debloated systems).
+  const modern = await detectModernFileDialog();
+  const expectDialog = modern && kind !== 'directory';
+  const ps = buildPickScript({ kind, multiple, extensions, defaultPath, modern });
+  let res = await runPickerProcess(ps, { expectDialog });
+  // Runtime proof that the modern dialog is broken on this system even though
+  // the startup probe passed (the failure is non-deterministic): remember it
+  // for the rest of the session and retry once with the legacy dialog. `dead`
+  // covers both failure modes seen on debloated systems: the dialog window
+  // never appeared, or it appeared and destroyed itself while ShowDialog hung
+  // windowless. In either case the user cannot have cancelled on purpose, so
+  // retrying does not risk a double prompt.
+  if (expectDialog && (res.dead || !res.dialogSeen)) {
+    console.error('[picker] modern dialog failed at runtime -> legacy for the rest of this session');
+    modernDialogProbe = Promise.resolve(false);
+    const legacyPs = buildPickScript({ kind, multiple, extensions, defaultPath, modern: false });
+    res = await runPickerProcess(legacyPs);
+  }
+  const value = res.value;
+  if (value == null) return null;
+  return multiple ? value.split(/\r?\n/) : value;
 }
 
 async function pickFile(kind, { multiple = false, extensions = [], defaultPath = null } = {}) {
@@ -197,7 +454,7 @@ export async function handleCommand(cmd, args = {}) {
       // On Linux the clipboard is read with xclip; on Windows with PowerShell
       if (process.platform === 'win32') {
         return new Promise((resolve) => {
-          const proc = spawn('powershell', ['-NoProfile', '-Command', 'Get-Clipboard']);
+          const proc = spawn('powershell', ['-NoProfile', '-Command', 'Get-Clipboard'], { windowsHide: true });
           let out = '';
           proc.stdout.on('data', (d) => { out += d; });
           proc.on('close', () => resolve(out.trim()));
@@ -205,7 +462,7 @@ export async function handleCommand(cmd, args = {}) {
         });
       }
       return new Promise((resolve) => {
-        const proc = spawn('xclip', ['-selection', 'clipboard', '-o']);
+        const proc = spawn('xclip', ['-selection', 'clipboard', '-o'], { windowsHide: true });
         let out = '';
         proc.stdout.on('data', (d) => { out += d; });
         proc.on('close', (code) => resolve(code === 0 ? out : null));

@@ -210,7 +210,7 @@ function trySpawnEncoder(encoderName, videoPath, startSec, hasAudio) {
 
     console.log(`[StreamServer] Spawning FFmpeg (${encoderName}): ${ffmpegPath} ${args.join(' ')}`);
 
-    const child = spawn(ffmpegPath, args);
+    const child = spawn(ffmpegPath, args, { windowsHide: true });
     const stdoutChunks = [];
     let isResolved = false;
     let isExited = false;
@@ -454,16 +454,18 @@ async function handleRequest(req, res) {
         if (!l.paused) { l.paused = true; proc.stdout.pause(); }
         return;
       }
-      if (l.backedUp.size >= l.viewers.size) {
-        // All viewers stalled: let the pipe buffer act as the cushion.
-        if (!l.paused) { l.paused = true; proc.stdout.pause(); }
-        return;
-      }
       if (l.paused) { l.paused = false; proc.stdout.resume(); }
       for (const v of Array.from(l.viewers)) {
         if (v.writableEnded || v.destroyed) { l.viewers.delete(v); l.backedUp.delete(v); continue; }
         const writeOk = v.write(chunk);
         if (!writeOk) l.backedUp.add(v);
+      }
+      if (l.backedUp.size >= l.viewers.size) {
+        // All viewers stalled: the chunk was already written to every socket
+        // buffer (write() queues, never drops), so now production is frozen
+        // until someone drains. Skipping the write here would punch a hole in
+        // the fragmented MP4 and kill playback with a media error.
+        if (!l.paused) { l.paused = true; proc.stdout.pause(); }
       }
     });
 

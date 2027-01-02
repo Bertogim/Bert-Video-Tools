@@ -14,7 +14,9 @@ if (process.platform === 'win32') {
       label: 'ffmpeg / ffprobe',
     },
     {
-      url: 'https://mkvtoolnix.download/windows/releases/94.0/mkvtoolnix-64-bit-94.0.7z',
+      // .zip (not .7z): Windows tar.exe cannot extract 7z/LZMA ("LZMA codec is
+      // unsupported"); it handles zip natively. mkvtoolnix.download ships both.
+      url: 'https://mkvtoolnix.download/windows/releases/94.0/mkvtoolnix-64-bit-94.0.zip',
       names: ['mkvmerge.exe'],
       label: 'mkvmerge',
     },

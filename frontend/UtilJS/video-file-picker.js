@@ -127,6 +127,12 @@ export function createVideoFilePicker({
   const pickVideoFile = async () => {
     if (!window.backendBridge?.openFile) return null;
 
+    // The native dialog can take a moment to appear (spawning the helper
+    // process on Windows). Show it immediately so the click never feels dead.
+    if (filenameElement) {
+      filenameElement.textContent = 'Opening file dialog…';
+    }
+
     const file = await window.backendBridge.openFile('Video', false);
     if (Array.isArray(file)) return null;
     if (file === null) {

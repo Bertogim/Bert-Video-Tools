@@ -54,6 +54,13 @@ function formatTime(seconds) {
 }
 
 // Improved audio bitrate calculation
+// Minimum audio bitrate that still produces intelligible speech. Calibrated
+// against a real reference encode (18.26 h source squeezed into ~100 MB with
+// SVT-AV1 + Opus): its Opus track runs ~3.6-4.3 kbps wherever there is
+// actual sound, so ~4 kbps is the intelligibility limit. Anything below is
+// inaudible mush and only steals bits from the video.
+const AUDIO_MIN_INTELLIGIBLE_KBPS = 4;
+
 function calculateAudioBitrate(totalBitrateKbps, isPriority, isStereo) {
   // Base bitrate from priority and total bitrate
   let baseBitrate;
@@ -62,9 +69,13 @@ function calculateAudioBitrate(totalBitrateKbps, isPriority, isStereo) {
     // Audio priority: 20-40% of the total bitrate
     baseBitrate = Math.min(192, Math.max(16, totalBitrateKbps * 0.24));
   } else {
-    // Video priority: 5-15% of the total bitrate
+    // Video priority: 5-15% of the total bitrate. Floor calibrated against
+    // a real reference encode (18.26 h source squeezed into ~100 MB with
+    // SVT-AV1 + Opus): its Opus track runs ~3.6-4.3 kbps wherever there is
+    // actual sound, so ~4 kbps is the intelligibility limit. Anything below
+    // is inaudible mush and only steals bits from the video.
     const basePercentage = totalBitrateKbps / 1000;
-    baseBitrate = Math.min(128, Math.max(8, totalBitrateKbps * basePercentage));
+    baseBitrate = Math.min(128, Math.max(4, totalBitrateKbps * basePercentage));
   }
 
   // Adjust for stereo (40-60% increase instead of 100%)
@@ -72,8 +83,12 @@ function calculateAudioBitrate(totalBitrateKbps, isPriority, isStereo) {
     baseBitrate *= 1.3;
   }
 
-  // Clamp to reasonable min/max values
-  return Math.floor(Math.min(192, Math.max(6, baseBitrate)));
+  // Clamp to reasonable min/max values. NOT floored to whole kbps: the
+  // exact fractional value survives into the bps figure passed to ffmpeg
+  // (same reasoning as the video bitrate). The 4 kbps minimum is the same
+  // reference-calibrated intelligibility limit as above; with stereo the
+  // 1.3x channel factor lands it at ~5.2 kbps.
+  return Math.min(192, Math.max(4, baseBitrate));
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +174,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 // Second-pass speed flags for a codec. THIS IS THE PLACE to add or tweak
 // codec flags: push the tokens here and they reach every encode command.
-function speedFlags(videoCodec, pct, videoBitrate) {
+function speedFlags(videoCodec, pct, videoBitrateBps) {
   switch (videoCodec) {
     case 'libvpx-vp9':
       return [
@@ -174,8 +189,8 @@ function speedFlags(videoCodec, pct, videoBitrate) {
       return ['-preset', String(2 + Math.round((pct / 100) * 10))];
     case 'hevc_nvenc':
     case 'av1_nvenc':
-      // CBR hard limit at the target video bitrate
-      return ['-preset', `p${1 + Math.round((pct / 100) * 6)}`, '-rc', 'cbr', '-maxrate', `${videoBitrate}k`];
+      // CBR hard limit at the target video bitrate (exact bps)
+      return ['-preset', `p${1 + Math.round((pct / 100) * 6)}`, '-rc', 'cbr', '-maxrate', String(videoBitrateBps)];
     case 'av1_qsv':
       return ['-preset', QSV_PRESETS[Math.round((pct / 100) * (QSV_PRESETS.length - 1))]];
     case 'av1_amf':
@@ -225,7 +240,10 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     return "No videoInfo";
   }
 
-  const OutputFolderNum = storage.get('OutputFolderNum');
+  // Number() + default: guards against a missing/corrupted stored value
+  // (fresh installs before the shared-storage fix) instead of crashing on
+  // .toString() of undefined.
+  const OutputFolderNum = Number(storage.get('OutputFolderNum')) || 0;
   const OutputFolder = path.join(outputBaseDir, OutputFolderNum.toString());
   storage.set('OutputFolderNum', OutputFolderNum + 1);
 
@@ -252,7 +270,10 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
 
   // Audio bitrate for the re-encode case; also drives the auto-format choice
   // below (the provisional video bitrate decides which codec Auto picks).
-  const reencodeAudioBitrate = calculateAudioBitrate(
+  // The explicit "no audio" option skips the calculation entirely: the video
+  // keeps the whole budget, and Auto sees that full budget too.
+  const noAudioRequested = !!userSettings.audioNone;
+  const reencodeAudioBitrate = noAudioRequested ? 0 : calculateAudioBitrate(
     totalBitrateKbps,
     userSettings.audioIsPriority,
     userSettings.audioIsStereo
@@ -272,18 +293,80 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
   const container = containerForFormat(outputFormat);
   const allowedAudio = container ? AUDIO_COPY_CONTAINER[container] : null;
   const sourceAudioCodec = (videoInfo.audioCodec || '').toLowerCase();
-  const keepOriginalAudio = !!userSettings.audioIsOriginal
+  // `let`: the tiny-budget degradation below may switch a "keep original"
+  // request to a floor-bitrate re-encode so the track survives at all.
+  let keepOriginalAudio = !!userSettings.audioIsOriginal
+    && !noAudioRequested
     && !!videoInfo.hasAudio
     && (allowedAudio === null || allowedAudio.includes(sourceAudioCodec));
+  // Exact audio figure in bps as well: the re-encode calculation keeps its
+  // kbps-scale floors but no longer floors the result, and a copied
+  // original track subtracts its probed bitrate rounded to the bit.
+  const rawSourceAudioBps = Math.round(videoInfo.audioBitrate || 0);
+  const sourceAudioBps = rawSourceAudioBps > 0 ? rawSourceAudioBps : 128000;
 
-  const rawSourceAudioKbps = Math.round((videoInfo.audioBitrate || 0) / 1000);
-  const sourceAudioKbps = rawSourceAudioKbps > 0 ? rawSourceAudioKbps : 128;
-
-  const audioBitrate = keepOriginalAudio ? sourceAudioKbps : reencodeAudioBitrate;
+  let audioBitrateBps = noAudioRequested
+    ? 0
+    : keepOriginalAudio
+      ? sourceAudioBps
+      : Math.round(reencodeAudioBitrate * 1000);
   const audioChannels = userSettings.audioIsStereo ? 2 : 1;
 
-  // Video gets what is left of the budget (5% safety margin)
-  const videoBitrate = Math.floor(Math.max(10, totalBitrateKbps - audioBitrate) * 0.95);
+  // ---- Tiny budgets ----------------------------------------------------------
+  // Very long recordings squeezed into a few MB can demand a total bitrate
+  // so low that even the minimum audio floor would cost a large share of
+  // the ENTIRE budget, and the old 10 kbps video floor inflated the output
+  // well past the target size. When the audio leaves the video with less
+  // than 2 kbps the audio is dropped entirely so the video keeps the whole
+  // budget. The encoders accept such low video bitrates (verified down to
+  // 1 kbps).
+  const MIN_VIDEO_LEFT_BPS = 2000;
+  let audioDropped = false;
+  if (noAudioRequested) {
+    // Explicit "no audio" choice from the advanced options: the video keeps
+    // the whole bitrate budget. This is the intended way to hand every bit
+    // to the video when even the minimum audio floor is more than wanted.
+    audioDropped = true;
+  } else if (totalBitrateKbps * 1000 - audioBitrateBps < MIN_VIDEO_LEFT_BPS) {
+    // The audio demand does not fit. Before dropping a track the user
+    // explicitly asked for (any quality except Auto asks for audio),
+    // degrade it to the calibrated intelligibility floor — same reference
+    // as calculateAudioBitrate. Only drop when even the floor cannot fit.
+    const degradedAudioBps = Math.round(
+      AUDIO_MIN_INTELLIGIBLE_KBPS * (audioChannels === 2 ? 1.3 : 1) * 1000
+    );
+    if (totalBitrateKbps * 1000 - degradedAudioBps >= MIN_VIDEO_LEFT_BPS) {
+      console.warn(
+        `[Compressor] Requested audio bitrate (${audioBitrateBps} bps, ` +
+        `${keepOriginalAudio ? 'original copy' : 're-encode'}) does not fit the ` +
+        `${totalBitrateKbps.toFixed(2)} kbps budget: degrading the audio to the ` +
+        `${degradedAudioBps} bps intelligibility floor instead of dropping it.`
+      );
+      audioBitrateBps = degradedAudioBps;
+      keepOriginalAudio = false;
+    } else {
+      audioDropped = true;
+      audioBitrateBps = 0;
+      console.warn(
+        `[Compressor] Target bitrate (${totalBitrateKbps.toFixed(2)} kbps total) is too low to fit ` +
+        `an audio track (${audioChannels === 2 ? 'stereo' : 'mono'}, would leave less than ` +
+        `${MIN_VIDEO_LEFT_BPS / 1000} kbps for video): dropping the audio track.`
+      );
+    }
+  }
+
+  // Video gets what is left of the budget (5% safety margin), as an exact
+  // bit-per-second figure: ffmpeg receives it without the "k" suffix
+  // (-b:v 9235 instead of -b:v 9k), so nothing is lost to kbps rounding —
+  // at tiny targets that rounding is a double-digit percentage of the
+  // budget. Floor: 2 kbps while audio is present (anything lower triggers
+  // the audio drop above); 1 kbps without audio — both verified to encode.
+  const videoBitrateBps = audioDropped
+    ? Math.max(1000, Math.floor(totalBitrateKbps * 1000 * 0.95))
+    : Math.max(2000, Math.floor((totalBitrateKbps * 1000 - audioBitrateBps) * 0.95));
+  // kbps figures for the resolution/speed thresholds and the UI summary.
+  const videoBitrate = Math.round(videoBitrateBps / 1000);
+  const audioBitrate = Math.round(audioBitrateBps / 1000);
 
   // ---- Resolution ------------------------------------------------------------
   const targetHeight = userSettings.resolution || autoTargetHeight(videoBitrate, videoInfo.height);
@@ -325,6 +408,27 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
   // Example: extraOutputFlags.push('-movflags', '+faststart');
   const extraOutputFlags = [];
 
+  // Tiny-budget long GOP: at very low video bitrates the encoder default
+  // keyframe interval (~11 s for SVT-AV1) burns a large share of the budget
+  // on keyframes — measured at 240p with real fixed-camera footage: ~45% of
+  // the video budget with the default GOP, ~6% with a 2-minute GOP. When
+  // the video bitrate is small, stretch the keyframe interval so the bits
+  // go to actual picture instead. It stays periodic (never scene-cut-free
+  // multi-minute GOPs): a 20-minute GOP was measured to make players choke
+  // on every seek, while ~90 s keeps scrubbing usable.
+  const LONG_GOP_MAX_VIDEO_BPS = 100000;
+  const LONG_GOP_SECONDS = 90;
+  if (videoBitrateBps > 0 && videoBitrateBps < LONG_GOP_MAX_VIDEO_BPS) {
+    const sourceFps = Math.max(1, Math.round(Number(videoInfo.fps) || 30));
+    const gopFrames = Math.max(1, Math.round(LONG_GOP_SECONDS * sourceFps));
+    extraVideoFlags.push('-g', String(gopFrames));
+    console.warn(
+      `[Compressor] Video bitrate (${videoBitrateBps} bps) is very low: ` +
+      `extending the keyframe interval to ~${LONG_GOP_SECONDS} s (GOP of ` +
+      `${gopFrames} frames) so keyframes do not eat the budget.`
+    );
+  }
+
   // One encode command: second pass when `pass` is 2, single-pass encode
   // (used by the preview) when `pass` is null.
   const buildEncodeCommand = (startTime, duration, output, pass) => {
@@ -334,7 +438,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
       '-t', String(duration),
       '-i', `"${videoInfo.path}"`,
       '-c:v', format.videoCodec,
-      '-b:v', `${videoBitrate}k`,
+      '-b:v', String(videoBitrateBps),
     ];
     if (pass != null) {
       args.push('-pass', String(pass), '-passlogfile', `"${passlogFile}"`);
@@ -343,15 +447,19 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
       '-vf', `"scale=-2:${targetHeight}"`,
       '-threads', String(threads),
       ...extraVideoFlags,
-      ...speedFlags(format.videoCodec, processingSpeed, videoBitrate),
+      ...speedFlags(format.videoCodec, processingSpeed, videoBitrateBps),
     );
-    if (keepOriginalAudio) {
+    if (audioDropped) {
+      // Explicit no-audio option, or budget too small for any audio track
+      // (see the tiny-budget section)
+      args.push('-an');
+    } else if (keepOriginalAudio) {
       // Keep the source audio track as-is (no re-encode, no channel remix)
       args.push('-c:a', 'copy');
     } else {
       args.push(
         '-c:a', format.audioCodec,
-        '-b:a', `${audioBitrate}k`,
+        '-b:a', String(audioBitrateBps),
         '-ac', String(audioChannels),
       );
       if (format.audioCodec === 'libopus') {
@@ -370,7 +478,7 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
       '-t', String(durationSec),
       '-i', `"${videoInfo.path}"`,
       '-c:v', format.videoCodec,
-      '-b:v', `${videoBitrate}k`,
+      '-b:v', String(videoBitrateBps),
       '-pass', '1',
       '-passlogfile', `"${passlogFile}"`,
       '-vf', `"scale=-2:${targetHeight}"`,
@@ -464,7 +572,10 @@ async function generateCompressionFFmpegCommands(videoInfo, userSettings) {
     commands,
     settings: {
       videoBitrate,
+      videoBitrateBps,
       audioBitrate,
+      audioBitrateBps,
+      audioDropped,
       audioOriginal: keepOriginalAudio,
       resolution: `${targetWidth}x${targetHeight}`,
       processingSpeed,
