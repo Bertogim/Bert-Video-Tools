@@ -676,9 +676,9 @@ document.getElementById('previewButton').addEventListener('click', async () => {
             console.log("q1")
         } catch (err) {
             console.error('FFmpeg failed:', err);
-            alert(getTranslatedMessage('ffmpegError'));
+            alert(getTranslatedMessage('ffmpegError') + (err && err.message ? '\n' + err.message : ''));
             finished = true;
-            if (unlistenFn) { unlistenFn(); unlistenFn = null; }
+            unlisten();
             return;
         }
 
@@ -760,7 +760,7 @@ document.getElementById('compressButton').addEventListener('click', async () => 
             console.log("q1")
         } catch (err) {
             console.error('FFmpeg failed:', err);
-            alert(getTranslatedMessage('ffmpegError'));
+            alert(getTranslatedMessage('ffmpegError') + (err && err.message ? '\n' + err.message : ''));
         }
 
         console.log("q2")

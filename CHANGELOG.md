@@ -4,6 +4,35 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/). Every release is published
 with binaries built by GitHub Actions (see the release footer).
 
+## [0.1.5] - 2027-01-02
+
+### Fixed
+- **Windows file picker opened behind the browser, unfocused** (and could
+  hang). A dialog spawned by a background server process is denied
+  foreground activation on Windows, so the picker appeared behind Firefox
+  and could never take focus. The pick script now presses `Alt`
+  (`keybd_event`) right before `ShowDialog` to grant foreground activation,
+  and the watcher calls `SetForegroundWindow` on the dialog's first tick.
+  Validated on a debloated Windows 10 VM: the dialog now opens in front,
+  focused.
+- **Ghost dialog flash at launch**: the startup probe that detected a broken
+  modern dialog (and the legacy `comdlg32` fallback it selected) are gone
+  entirely — nothing opens or closes on screen when the app starts.
+- **Compressor preview failed with a generic error** on Windows: the
+  downloaded ffmpeg build (gyan "essentials") does not include the
+  `libsvtav1` encoder, so SVT-AV1 previews died with
+  `Unknown encoder 'libsvtav1'`. The Windows download now uses the BtbN
+  win64 GPL build, which ships the full codec set (`libsvtav1`, `libaom`,
+  `libx265`, ...). It stays a `.zip` because Windows `tar.exe` cannot
+  extract 7z.
+- **FFmpeg failures hid their cause**: the command runner reported
+  `error.message` of a plain rejection object (always `undefined`), so the
+  frontend only showed "FFmpeg failed". The real error message, output and
+  command now reach the frontend and are shown in the alert.
+- **`ReferenceError: unlistenFn is not defined`** in the compressor preview
+  error path (the listener cleanup referenced a variable that never
+  existed); the failure alert now also includes the actual ffmpeg error.
+
 ## [0.1.4] - 2027-01-02
 
 ### Fixed

@@ -145,19 +145,9 @@ function zenityFile({ multiple = false, directory = false, save = false, default
 // the background at startup so that the first "Select video" click opens the
 // dialog almost immediately instead of after a long pause.
 let psWarmedUp = false;
-// --- Windows file-dialog capability probe ---------------------------------
-// On healthy Windows installs WinForms shows the modern Vista shell dialog
-// (IFileDialog). On debloated/"Lite" installs that dialog can be broken: it
-// either hangs forever without ever creating a window, or returns Cancel
-// instantly (verified on a Win10Lite VM), while the legacy comdlg32 dialog —
-// the same code path classic Notepad uses — works fine. This once-per-session
-// probe opens a MODERN dialog owned by an off-screen form (so nothing flashes
-// on screen), waits a few seconds and checks via EnumWindows whether a real
-// dialog window (window class #32770) was actually created, then closes it.
-// powershellPick caches the verdict and picks the dialog style accordingly.
-let modernDialogProbe = null;
 
-// P/Invoke helper shared by the startup probe and the runtime watcher below:
+// P/Invoke helper used by the runtime watcher and the Alt foreground fix
+// below (FDProbe) — see its comment for why it exists.
 // finds a visible top-level dialog window (class #32770) of a given PID.
 const FD_PROBE_SIG = [
       'using System; using System.Text; using System.Runtime.InteropServices;',
@@ -168,6 +158,19 @@ const FD_PROBE_SIG = [
       '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);',
       '  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int m);',
       '  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);',
+      '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);',
+      '  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);',
+      // Foreground grant: Windows only lets a window take the foreground if
+      // its process is the foreground process, was started by it, or received
+      // recent input. A picker spawned by our background server qualifies for
+      // none — the dialog opens BEHIND the browser, unfocused (verified on
+      // the test VM). Synthesizing one Alt press makes Windows count this
+      // process as the most recent input owner, so the dialog is allowed to
+      // activate. Must run immediately before ShowDialog, same thread.
+      '  public static void PressAlt() {',
+      '    keybd_event(0xA4, 0, 0, UIntPtr.Zero);',
+      '    keybd_event(0xA4, 0, 2, UIntPtr.Zero);',
+      '  }',
       '  public static IntPtr FindDialog(uint pid) {',
       '    IntPtr found = IntPtr.Zero;',
       '    EnumWindows((h, l) => {',
@@ -195,7 +198,7 @@ const FD_PROBE_SIG = [
       '    lock (watchLock) {',
       '      IntPtr h = FindDialog((uint)state);',
       '      if (h != IntPtr.Zero) {',
-      '        if (!seen) { seen = true; Console.Out.WriteLine("DLG_UP"); }',
+      '        if (!seen) { seen = true; Console.Out.WriteLine("DLG_UP"); SetForegroundWindow(h); }',
       '        gone = 0;',
       '      } else if (seen) {',
       // Two consecutive missing ticks (~4 s) so a normal OK/Cancel (window
@@ -208,76 +211,9 @@ const FD_PROBE_SIG = [
       '}',
 ].join('\n');
 
-function detectModernFileDialog() {
-  if (modernDialogProbe) return modernDialogProbe;
-  modernDialogProbe = new Promise((resolve) => {
-    const ps = [
-      'Add-Type -AssemblyName System.Windows.Forms',
-      'Add-Type -AssemblyName System.Drawing',
-      "$fdSig = @'\n" + FD_PROBE_SIG + "\n'@",
-      'Add-Type -TypeDefinition $fdSig',
-      // Off-screen owner: the dialog centers on its owner, so the probe never
-      // shows anything on screen even while the dialog window really exists.
-      '$owner = New-Object System.Windows.Forms.Form',
-      "$owner.StartPosition = 'Manual'",
-      '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
-      '$owner.ShowInTaskbar = $false',
-      '$owner.TopMost = $true',
-      '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
-      "$dlg.Filter = 'Todos|*.*'",
-      '$script:seen = $false',
-      '$script:found = $false',
-      '$script:tick = 0',
-      '$timer = New-Object System.Windows.Forms.Timer',
-      '$timer.Interval = 4000',
-      '$timer.Add_Tick({',
-      '  $script:tick++',
-      '  $h = [FDProbe]::FindDialog([uint32]$PID)',
-      '  if ($script:tick -eq 1) {',
-      // First tick: just remember whether the dialog window was created.
-      '    if ($h -ne [IntPtr]::Zero) { $script:seen = $true }',
-      '  } else {',
-      // Second tick: a dialog that appeared and then vanished while ShowDialog
-      // is still running is the broken case (seen on Win10Lite) -> FAIL now.
-      '    if ($script:seen -and $h -eq [IntPtr]::Zero) { [Environment]::Exit(2) }',
-      '    if ($script:seen -and $h -ne [IntPtr]::Zero) {',
-      '      $script:found = $true',
-      '      [void][FDProbe]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)', // WM_CLOSE
-      '    }',
-      '  }',
-      '})',
-      '$timer.Start()',
-      '[void]$dlg.ShowDialog($owner)',
-      '$timer.Stop()',
-      // If ShowDialog returned before any window was seen (broken installs
-      // cancel instantly) this reports FAIL; if it hangs with no window the
-      // backend watchdog kills us and the empty output also reads as FAIL.
-      "if ($found) { 'PICKER_MODERN_OK' } else { 'PICKER_MODERN_FAIL' }",
-    ].join('\n');
-    let out = '';
-    let proc;
-    try {
-      proc = spawn('powershell', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true });
-    } catch { resolve(false); return; }
-    // The probe only waits for its own timer; anything longer means the
-    // modern dialog hung with no window (the broken case we detect for).
-    const watchdog = setTimeout(() => { try { proc.kill(); } catch { /* already gone */ } }, 25000);
-    proc.stdout.on('data', (d) => { out += d; });
-    proc.on('close', () => {
-      clearTimeout(watchdog);
-      const ok = out.includes('PICKER_MODERN_OK');
-      console.error('[picker] modern file-dialog probe:', ok ? 'modern dialog works' : 'broken -> using legacy dialog');
-      resolve(ok);
-    });
-    proc.on('error', () => { clearTimeout(watchdog); resolve(false); });
-  });
-  return modernDialogProbe;
-}
-
 function warmUpPowerShell() {
   if (psWarmedUp || process.platform !== 'win32') return;
   psWarmedUp = true;
-  detectModernFileDialog(); // fire-and-forget: caches which dialog style works
   try {
     spawn('powershell', ['-NoProfile', '-STA', '-Command',
       'Add-Type -AssemblyName System.Windows.Forms'],
@@ -287,21 +223,20 @@ function warmUpPowerShell() {
 warmUpPowerShell();
 
 // Builds the PowerShell script for one file/folder picker invocation.
-// `modern=false` forces the legacy comdlg32 dialog (AutoUpgradeEnabled=$false).
-// For modern file dialogs a WinForms timer watches the dialog window: it
+// For file dialogs a WinForms timer watches the dialog window: it
 // reports DLG_UP on stdout as soon as the #32770 window really exists, and
 // DLG_DEAD if an already-seen window is destroyed while ShowDialog is still
 // running (the broken-modern-dialog signature seen on debloated systems).
-function buildPickScript({ kind, multiple, extensions, defaultPath, modern }) {
+function buildPickScript({ kind, multiple, extensions, defaultPath }) {
   const psKind = kind === 'save' ? 'SaveFileDialog' : kind === 'directory' ? 'FolderBrowserDialog' : 'OpenFileDialog';
   const filter = extensions && extensions.length ? "$dlg.Filter = 'Videos|" + extensions.map(e => '*.' + e).join(';') + "|Todos|*.*'" : '';
-  const watcher = modern && kind !== 'directory' ? [
-    "$fdSig = @'\n" + FD_PROBE_SIG + "\n'@",
-    'Add-Type -TypeDefinition $fdSig',
+  const watcher = kind !== 'directory' ? [
     '[FDProbe]::StartWatch([uint32]$PID)',
   ] : [];
   return [
     'Add-Type -AssemblyName System.Windows.Forms',
+    "$fdSig = @'\n" + FD_PROBE_SIG + "\n'@",
+    'Add-Type -TypeDefinition $fdSig',
     // Hidden owner window marked TopMost: without any owner, a dialog opened
     // from a windowless (GUI-subsystem) process may be denied foreground
     // activation and open BEHIND the browser, where it looks like it never
@@ -310,15 +245,12 @@ function buildPickScript({ kind, multiple, extensions, defaultPath, modern }) {
     '$owner.TopMost = $true',
     `$dlg = New-Object System.Windows.Forms.${psKind === 'FolderBrowserDialog' ? 'FolderBrowserDialog' : 'OpenFileDialog'}`,
     filter,
-    // Force the LEGACY (comdlg32) file dialog only when the startup probe
-    // found the modern Vista shell dialog broken on this system. comdlg32 is
-    // a core system DLL, so this is safe everywhere; it only looks dated.
-    // (FolderBrowserDialog has no such property; it already uses the legacy
-    // SHBrowseForFolder API.)
-    !modern && psKind !== 'FolderBrowserDialog' ? '$dlg.AutoUpgradeEnabled = $false' : '',
     kind === 'save' && defaultPath ? `$dlg.FileName = '${defaultPath.replace(/'/g, "''")}'` : '',
     kind === 'file' && multiple ? '$dlg.Multiselect = $true' : '',
     ...(watcher.length ? watcher : []),
+    // The Alt press is what makes the dialog able to take the foreground
+    // (see FDProbe.PressAlt): without it the dialog opens behind the browser.
+    '[FDProbe]::PressAlt()',
     '$r = $dlg.ShowDialog($owner)',
     '$owner.Dispose()',
     'if ($r -eq [System.Windows.Forms.DialogResult]::OK) {',
@@ -395,25 +327,11 @@ function runPickerProcess(ps, { expectDialog = false } = {}) {
 }
 
 async function powershellPick({ kind, multiple, extensions, defaultPath }) {
-  // Probe verdict: modern Vista dialog on healthy Windows, legacy comdlg32
-  // dialog on installs where the modern one is broken (debloated systems).
-  const modern = await detectModernFileDialog();
-  const expectDialog = modern && kind !== 'directory';
-  const ps = buildPickScript({ kind, multiple, extensions, defaultPath, modern });
-  let res = await runPickerProcess(ps, { expectDialog });
-  // Runtime proof that the modern dialog is broken on this system even though
-  // the startup probe passed (the failure is non-deterministic): remember it
-  // for the rest of the session and retry once with the legacy dialog. `dead`
-  // covers both failure modes seen on debloated systems: the dialog window
-  // never appeared, or it appeared and destroyed itself while ShowDialog hung
-  // windowless. In either case the user cannot have cancelled on purpose, so
-  // retrying does not risk a double prompt.
-  if (expectDialog && (res.dead || !res.dialogSeen)) {
-    console.error('[picker] modern dialog failed at runtime -> legacy for the rest of this session');
-    modernDialogProbe = Promise.resolve(false);
-    const legacyPs = buildPickScript({ kind, multiple, extensions, defaultPath, modern: false });
-    res = await runPickerProcess(legacyPs);
-  }
+  // Always the modern Vista dialog: even on the super-debloated test install
+  // it works, and silently switching to the legacy dialog confused users.
+  const expectDialog = kind !== 'directory';
+  const ps = buildPickScript({ kind, multiple, extensions, defaultPath });
+  const res = await runPickerProcess(ps, { expectDialog });
   const value = res.value;
   if (value == null) return null;
   return multiple ? value.split(/\r?\n/) : value;

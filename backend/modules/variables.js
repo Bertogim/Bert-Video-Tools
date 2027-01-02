@@ -8,8 +8,10 @@ let binaries;
 if (process.platform === 'win32') {
   binaries = [
     {
-      // .zip (not .7z): tar.exe/Expand-Archive extract it without external tools
-      url: 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+      // BtbN GPL build: full codec set (libsvtav1, libaom, libx265, ...).
+      // The gyan "essentials" build lacks libsvtav1. Must stay .zip (not .7z):
+      // Windows tar.exe extracts zip natively but not LZMA/7z.
+      url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
       names: ['ffmpeg.exe', 'ffprobe.exe'],
       label: 'ffmpeg / ffprobe',
     },

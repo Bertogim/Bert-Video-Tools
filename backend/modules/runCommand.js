@@ -312,7 +312,15 @@ async function runCommand(folderID, command) {
     });
     */
   } catch (error) {
-    return { success: false, error: error.message };
+    // runCommandWithProgress rejects with a plain object, not an Error, so
+    // error.message alone would be undefined and the frontend would only show
+    // a generic "FFmpeg failed" with no clue about the real cause.
+    return {
+      success: false,
+      error: error.error || error.message || String(error),
+      output: error.output,
+      command: error.command
+    };
   }
 }
 
